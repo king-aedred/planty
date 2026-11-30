@@ -1,14 +1,14 @@
 # Gehäuse v7 (Entwurf): schlanke runde Kapsel, Bajonett
 
-Ø 28 × 191 mm. Unten ragt der Bodensensor (98 × 23 mm) 63 mm heraus, 35 mm stecken im Gehäuse.
+Ø 27,2 × 191 mm, Wand 1,6 mm (4 Bahnen). Unten ragt der Bodensensor (98 × 23 mm) 63 mm heraus, 35 mm stecken im Gehäuse.
 
 **Stückliste:** Rohr, Kopf, Fenstereinsatz (alle gedruckt), Platine, Sonde mit PH-Kabel, Zelle mit Dupont-Kabel.
 Dazu neutralvernetzendes Silikon für den Bodenschlitz.
 
 - **Rohr** (0–113 mm): Sonde in Führungsnuten (Einsetzen von oben durch eine Nut in Ringen und Zapfen),
   12 mm Platz für ihren Stecker, drei gedruckte Federzungen, darauf die 18650 (Ø 19) in zwei Ringen;
-  oben ein Zapfen mit drei L-Nuten (Bajonett) und einer Kerbe fürs Sondenkabel.
-- **Kopf** (106–191 mm): Platine v3, USB-C, Lichtfenster, Lüftung (AHT20), Kuppel (innen 45°-Schräge + flache Decke).
+  oben ein Zapfen mit drei L-Nuten (Bajonett), einer Kerbe fürs Sondenkabel und zwei Schlitzen für die Sonde.
+- **Kopf** (106–191 mm): Platine v3, USB-C, Lichtfenster, senkrechte Lüftungsschlitze (AHT20), Kuppel (innen 45°-Schräge + flache Decke).
   Schräge Anschläge spannen die Zelle 0,6 mm in die Federzungen. Unter der Platine 22 mm für Stecker und Kabelbögen.
 - **Fenstereinsatz** (`window.stl`): naturfarbenes PETG, eigener kleiner Druck (Rolle wechseln). Wird von außen
   eingedrückt und sitzt auf einer Schulter (Wasserdruck drückt ihn fester rein). Presssitz 0,1 mm.
@@ -51,6 +51,6 @@ Akkutausch: Kopf zurückdrehen und abziehen, Zelle ragt 4 mm über den Zapfen, D
 - Drucker-abhängig, erst Kopf + oberste 15 mm des Rohrs testen: Bajonett-Rastpunkt (`DETENT`), Klemmrippen (`CRUSH_R`),
   Presssitz Fenster (`WINDOW_PRESS`), Schnapphaken (`HOOK_T`).
 - Haken greift 1 mm unter die Platine (daneben sitzt C17 auf der Unterseite).
-- USB: Laufbahn lässt an der dünnsten Stelle ca. 1 mm Wand; Restwand vor der Buchse 0,7 mm, Mulde 12,8 × 7 mm.
+- USB: Laufbahn lässt an der dünnsten Stelle ca. 0,8 mm Wand (0,15 mm Spiel um die Buchse); Restwand vor der Buchse 0,7 mm, Mulde 12,8 × 7 mm.
 - Lux-Werte durch den Fenstereinsatz gedämpft: einmal ohne/mit Kopf messen, Faktor eintragen.
 - Länge 191 mm, fast nur wegen der Stecker über die Platinenkante. Mit Platine v4 (Stecker liegend) deutlich kürzer.

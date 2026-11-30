@@ -20,7 +20,7 @@ import cadquery as cq
 OUT = Path(__file__).parent
 
 # --- Parameter (mm) ---
-WALL = 2.0
+WALL = 1.6  # 4 Bahnen mit 0,4-mm-Düse
 R_IN = 12.0  # Sonde 23 mm quer (+ Spiel) bestimmt die Breite
 R_OUT = R_IN + WALL
 FLOOR = 2.5
@@ -40,6 +40,7 @@ CELL_PRELOAD = 0.6  # so weit drückt der Kopf die Zelle in die Federzungen (gle
 SPRING_ANGLES = (30.0, 230.0, 320.0)  # Federzungen: frei von Sondennut (0°/180°), Sondenbuchse (+Y) und Kabel
 CABLE_ANGLE = 135.0  # Kabelkanal (Sonde -> Platine) an der Wand, Richtung in Grad von +X
 CABLE_W = 4.0
+CABLE_NOTCH_WALL = 1.2  # Restwand des Zapfens an der Kabelkerbe
 
 PCB_LEN, PCB_W, PCB_T = 40.0, 20.0, 1.51
 PCB_Y = -1.5  # Platinenunterseite in Y (Bauteile oben/unten etwa gleich weit von der Mitte)
@@ -54,6 +55,7 @@ PLUG_ROOM = 22.0
 USB_HOLE = (9.4, 3.8, 1.5)  # Breite (Z), Höhe (Y), Eckradius
 USB_POCKET = (12.8, 7.0, 2.8)
 USB_MEMBRANE = 0.7  # Restwand zwischen Mulde und Buchsenfront
+USB_TRACK_CLEAR = 0.15  # Spiel der Buchse in ihrer Laufbahn
 
 # Verbindung Rohr/Kopf: Zapfen am Rohr, Kopf greift mit einem Rand darüber. Bajonett: Stifte innen am Kopfrand,
 # L-Nuten außen am Zapfen. Zelle passt innen durch den Zapfen, das Sondenkabel durch eine Kerbe.
@@ -133,11 +135,11 @@ def body() -> cq.Workplane:
         bump = box(r_groove - 0.1, r_groove + 0.15 + DETENT, -0.6, 0.6, zp - PIN_H / 2, zp + PIN_H / 2)
         spigot = spigot.union(bump.rotate((0, 0, 0), (0, 0, 1), a + math.degrees((PIN_W / 2 + 0.9) / r_groove)))
     # Kerbe für das Sondenkabel
-    spigot = spigot.cut(box(0, R_SPIGOT - 1.6, -CABLE_W / 2, CABLE_W / 2, Z_SHOULDER - 1, Z_SPIGOT_TOP + 1).rotate((0, 0, 0), (0, 0, 1), CABLE_ANGLE))
+    spigot = spigot.cut(box(0, R_SPIGOT - CABLE_NOTCH_WALL, -CABLE_W / 2, CABLE_W / 2, Z_SHOULDER - 1, Z_SPIGOT_TOP + 1).rotate((0, 0, 0), (0, 0, 1), CABLE_ANGLE))
     b = b.union(spigot)
     # Übergang Rohrwand -> Zapfen (innen 45°, druckbar)
     b = b.union(ledge(r_in_sp, Z_SHOULDER + 0.01, 0.0).intersect(cylinder(R_IN + 0.01, Z_SHOULDER, FLOOR)))
-    b = b.cut(box(0, R_SPIGOT - 1.6, -CABLE_W / 2, CABLE_W / 2, Z_SHOULDER - 8, Z_SHOULDER + 1).rotate((0, 0, 0), (0, 0, 1), CABLE_ANGLE))
+    b = b.cut(box(0, R_SPIGOT - CABLE_NOTCH_WALL, -CABLE_W / 2, CABLE_W / 2, Z_SHOULDER - 8, Z_SHOULDER + 1).rotate((0, 0, 0), (0, 0, 1), CABLE_ANGLE))
 
     # Sonde: Schlitz im Boden, Führungsnuten an beiden Kanten bis zur Oberkante
     b = b.cut(cq.Workplane("XY").box(PROBE_W + 2 * PROBE_CLEAR, PROBE_T + 2 * PROBE_CLEAR, FLOOR * 3))
@@ -160,11 +162,13 @@ def body() -> cq.Workplane:
         b = b.union(ledge(r_cell, z_top, 3.0).intersect(cavity))
     b = b.cut(cable_notch(Z_CELL0 - 8, Z_SHOULDER).intersect(cavity))
     # Durchgang für die Sonde beim Einsetzen von oben: Nut in der Sondenebene durch Ringe, Schulter und Zapfen
-    # (der Zapfen behält außen eine Haut, damit der Ring geschlossen bleibt)
     r_key = PROBE_W / 2 + PROBE_CLEAR + 0.1
     for side in (-1, 1):
         key = box(min(side * 8.0, side * r_key), max(side * 8.0, side * r_key), -PROBE_T / 2 - 0.6, PROBE_T / 2 + 0.6, Z_PROBE_TOP, Z_SPIGOT_TOP + 1)
         b = b.cut(key)
+        # im Zapfen durchgehend geschlitzt (eine Haut wäre dünner als eine Druckbahn); der Kopfrand liegt außen darüber
+        slot = box(min(side * 8.0, side * (R_SPIGOT + 0.5)), max(side * 8.0, side * (R_SPIGOT + 0.5)), -PROBE_T / 2 - 0.6, PROBE_T / 2 + 0.6, Z_SHOULDER, Z_SPIGOT_TOP + 1)
+        b = b.cut(slot)
     return b
 
 
@@ -278,8 +282,8 @@ def head() -> cq.Workplane:
     usb_y = PCB_Y + (-3.335 + 0.765) / 2
     front = PCB_EDGE_X - 0.07
     h = h.cut(box(front - 0.05, front + 9, PCB_Y - 3.6, PCB_Y + 1.0, usb_z - 5.0, usb_z + 5.0))
-    # Laufbahn für die Buchse beim Einschieben der Platine von unten (Wand dort ca. 1,4 mm)
-    h = h.cut(box(front - 0.3, front + 8.5, PCB_Y - 3.65, PCB_Y + 1.1, Z_HEAD0 - 1, usb_z + 4.5))
+    # Laufbahn für die Buchse beim Einschieben der Platine von unten (Restwand an der Ecke ca. 0,8 mm)
+    h = h.cut(box(front - USB_TRACK_CLEAR, front + 8.5, PCB_Y - 3.335 - USB_TRACK_CLEAR, PCB_Y + 1.1, Z_HEAD0 - 1, usb_z + 4.5))
     hole_w, hole_h, hole_r = USB_HOLE
     h = h.cut(cq.Workplane("YZ").rect(hole_h, hole_w).extrude(10).edges("|X").fillet(hole_r).translate((front - 10, usb_y, usb_z)))
     pw, ph, pr = USB_POCKET
@@ -291,10 +295,10 @@ def head() -> cq.Workplane:
     through = cq.Workplane("YZ").circle(WINDOW_R - WINDOW_LIP_W).extrude(R_OUT + 5)
     h = h.cut(seat.union(through).rotate((0, 0, 0), (0, 0, 1), angle).translate((0, 0, lz)))
 
-    # Lüftung für den AHT20 (Unterseite, -Y), waagerechte Schlitze
+    # Lüftung für den AHT20 (Unterseite, -Y): senkrechte Schlitze (oben nur 1,2 mm Brücke, kein waagerechter Überhang)
     ax, _, az = pcb_to_case(-38.4, 13.95)
     for i in range(4):
-        vent = cq.Workplane("XZ").rect(9.0, 1.2).extrude(-20).edges("|Y").fillet(0.55).translate((ax + 3.0, -R_OUT - 5, az - 3 + i * 2.6))
+        vent = cq.Workplane("XZ").rect(1.2, 8.0).extrude(-20).edges("|Y").fillet(0.55).translate((ax + 3.0 + (i - 1.5) * 2.4, -R_OUT - 5, az + 0.9))
         h = h.cut(vent)
     return h
 
