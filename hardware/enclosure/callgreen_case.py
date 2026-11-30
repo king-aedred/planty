@@ -113,7 +113,8 @@ def ledge(r_inner: float, z_top: float, flat: float, r_wall: float = R_IN + 0.5)
 
 
 def cable_notch(z0: float, z1: float) -> cq.Workplane:
-    return box(0, R_OUT, -CABLE_W / 2, CABLE_W / 2, z0, z1).rotate((0, 0, 0), (0, 0, 1), CABLE_ANGLE)
+    # nur so tief wie die Kerbe im Zapfen: durchgehend senkrecht, keine Decke im Zellenring
+    return box(0, R_SPIGOT - CABLE_NOTCH_WALL, -CABLE_W / 2, CABLE_W / 2, z0, z1).rotate((0, 0, 0), (0, 0, 1), CABLE_ANGLE)
 
 
 def body() -> cq.Workplane:
@@ -132,7 +133,9 @@ def body() -> cq.Workplane:
         spigot = spigot.cut(arc.rotate((0, 0, 0), (0, 0, 1), a - half))
         entry = box(r_groove, R_OUT, -(PIN_W / 2 + 0.3), PIN_W / 2 + 0.3, zp - PIN_H / 2 - 1.05, Z_SPIGOT_TOP + 1)
         spigot = spigot.cut(entry.rotate((0, 0, 0), (0, 0, 1), a + BAYONET_TURN))
-        bump = box(r_groove - 0.1, r_groove + 0.15 + DETENT, -0.6, 0.6, zp - PIN_H / 2, zp + PIN_H / 2)
+        # Rastnase, Unterseite 45° (wächst aus dem Nutgrund, druckbar ohne Überhang)
+        r0, r1 = r_groove - 0.1, r_groove + 0.15 + DETENT
+        bump = cq.Workplane("XZ").polyline([(r0, zp - PIN_H / 2 - (r1 - r0)), (r1, zp - PIN_H / 2), (r1, zp + PIN_H / 2), (r0, zp + PIN_H / 2)]).close().extrude(0.6, both=True)
         spigot = spigot.union(bump.rotate((0, 0, 0), (0, 0, 1), a + math.degrees((PIN_W / 2 + 0.9) / r_groove)))
     # Kerbe für das Sondenkabel
     spigot = spigot.cut(box(0, R_SPIGOT - CABLE_NOTCH_WALL, -CABLE_W / 2, CABLE_W / 2, Z_SHOULDER - 1, Z_SPIGOT_TOP + 1).rotate((0, 0, 0), (0, 0, 1), CABLE_ANGLE))
@@ -251,9 +254,17 @@ def head() -> cq.Workplane:
     z_end = Z_PCB_TOP + GROOVE
 
     # -X: Leisten ober- und unterhalb der USB-Kante (Platine liegt an der Wand), oben geschlossen als Anschlag
+    x1 = PCB_EDGE_X + RAIL_OVERLAP
     for y0, y1 in ((groove_y0 - 1.5, groove_y0), (groove_y1, groove_y1 + 1.5)):
-        h = h.union(box(-R_OUT, PCB_EDGE_X + RAIL_OVERLAP, y0, y1, Z_PCB0, Z_HEAD_TOP).intersect(cavity))
-    h = h.union(box(-R_OUT, PCB_EDGE_X + RAIL_OVERLAP, groove_y0, groove_y1, z_end, Z_HEAD_TOP).intersect(cavity))
+        h = h.union(box(-R_OUT, x1, y0, y1, Z_PCB0, Z_HEAD_TOP).intersect(cavity))
+        # Leistenanfang unten 45° zur Wand (druckbar)
+        foot = cq.Workplane("XZ").polyline([(x1, Z_PCB0), (-R_OUT, Z_PCB0), (-R_OUT, Z_PCB0 - (x1 + R_OUT))]).close()
+        h = h.union(foot.extrude(-(y1 - y0)).translate((0, y0, 0)).intersect(cavity))
+    # Anschlag oben: Unterseite als 45°-Dach über der Nut; die Platinenecken treffen es genau bei z_end
+    gw = groove_y1 - groove_y0
+    roof = [(groove_y0, z_end - GROOVE), (groove_y0 + gw / 2, z_end - GROOVE + gw / 2), (groove_y1, z_end - GROOVE), (groove_y1, Z_HEAD_TOP), (groove_y0, Z_HEAD_TOP)]
+    cap_x = cq.Workplane("YZ").polyline(roof).close().extrude(x1 + R_OUT).translate((-R_OUT, 0, 0))
+    h = h.union(cap_x.intersect(cavity))
 
     # +X: Schiene unter der Kante (oben stehen Bauteile bis an die Kante), seitlicher Anschlag, oben Anschlag;
     # Unterseite der Schiene 45° angeschrägt
@@ -261,9 +272,16 @@ def head() -> cq.Workplane:
     prof = [(x0, Z_PCB0), (x0, Z_HEAD_TOP), (R_IN + 0.5, Z_HEAD_TOP), (R_IN + 0.5, Z_PCB0 - (R_IN + 0.5 - x0))]
     rail = cq.Workplane("XZ").polyline(prof).close().extrude(-1.5).translate((0, groove_y0 - 1.5, 0))
     fence = box(x_far + GROOVE, R_OUT, groove_y0, groove_y1 + 1.5, Z_PCB0, Z_HEAD_TOP)
-    cap = box(x0, R_OUT, groove_y0, groove_y1 + 1.5, z_end, Z_HEAD_TOP)
+    # Anschlag oben: Unterseite steigt 45° zur Platinenmitte an (gestützt vom seitlichen Anschlag); Platinenecke trifft bei z_end
+    x_fence = x_far + GROOVE
+    cap_prof = [(x0, z_end + (x_far - x0)), (x_fence, z_end - GROOVE), (R_OUT, z_end - GROOVE), (R_OUT, Z_HEAD_TOP), (x0, Z_HEAD_TOP)]
+    cap = cq.Workplane("XZ").polyline(cap_prof).close().extrude(-(groove_y1 + 1.5 - groove_y0)).translate((0, groove_y0, 0))
     h = h.union(rail.union(fence).union(cap).intersect(cavity))
     h = h.cut(box(HOOK_X0 - 0.5, R_IN + 1, HOOK_Y0 - 2.5, groove_y0 + 0.01, Z_PCB0 - HOOK_LEN - 8, Z_PCB0).intersect(cavity))
+    # Schienenanfang über der Hakenzunge: unterster Millimeter 45° angeschrägt statt waagerecht
+    x_ch0 = x_far + 0.5
+    notch = cq.Workplane("XZ").polyline([(x0 - 0.01, Z_PCB0 - 0.01), (x_ch0, Z_PCB0 - 0.01), (x0 - 0.01, Z_PCB0 + (x_ch0 - x0))]).close()
+    h = h.cut(notch.extrude(-1.5).translate((0, groove_y0 - 1.5, 0)))
     h = h.union(pcb_hook().intersect(cylinder(R_IN + 0.5, Z_HEAD_TOP, 0)))
     # Unterseite von Schiene und Anschlag über dem Haken: 45° zur Wand statt waagerecht (druckbar);
     # beginnt neben der Zunge, damit Hohlraum und Federweg frei bleiben
@@ -281,13 +299,27 @@ def head() -> cq.Workplane:
     usb_z = (pcb_to_case(-27.47, 10)[2] + pcb_to_case(-18.53, 10)[2]) / 2
     usb_y = PCB_Y + (-3.335 + 0.765) / 2
     front = PCB_EDGE_X - 0.07
-    h = h.cut(box(front - 0.05, front + 9, PCB_Y - 3.6, PCB_Y + 1.0, usb_z - 5.0, usb_z + 5.0))
+    # Freiraum für die Buchse; obere Ecke zur Wand 0,5 mm unter 45° (keine waagerechte Decke in der Wand)
+    xa, xb, zl, zh = front - 0.05, front + 9, usb_z - 5.0, usb_z + 5.0
+    clear = cq.Workplane("XZ").polyline([(xa, zl), (xb, zl), (xb, zh), (xa + 0.5, zh), (xa, zh - 0.5)]).close()
+    h = h.cut(clear.extrude(-(PCB_Y + 1.0 - (PCB_Y - 3.6))).translate((0, PCB_Y - 3.6, 0)))
     # Laufbahn für die Buchse beim Einschieben der Platine von unten (Restwand an der Ecke ca. 0,8 mm)
     h = h.cut(box(front - USB_TRACK_CLEAR, front + 8.5, PCB_Y - 3.335 - USB_TRACK_CLEAR, PCB_Y + 1.1, Z_HEAD0 - 1, usb_z + 4.5))
-    hole_w, hole_h, hole_r = USB_HOLE
-    h = h.cut(cq.Workplane("YZ").rect(hole_h, hole_w).extrude(10).edges("|X").fillet(hole_r).translate((front - 10, usb_y, usb_z)))
+    # Mulde außen: oben 1,1 mm höher, dafür innen eine 45°-Schräge unter der Decke -> an der Restwand gleiche Höhe wie
+    # vorher, aber keine waagerechte Decke mehr
     pw, ph, pr = USB_POCKET
-    h = h.cut(cq.Workplane("YZ").rect(ph, pw).extrude(10).edges("|X").fillet(pr).translate((front - USB_MEMBRANE - 10, usb_y, usb_z)))
+    x_mem = front - USB_MEMBRANE
+    ext = 1.1
+    h = h.cut(cq.Workplane("YZ").rect(ph, pw + ext).extrude(10).edges("|X").fillet(pr).translate((x_mem - 10, usb_y, usb_z + ext / 2)))
+    z_pt = usb_z + pw / 2 + ext
+    wedge = cq.Workplane("XZ").polyline([(x_mem, z_pt + 0.01), (x_mem, z_pt - ext), (x_mem - ext - 0.01, z_pt + 0.01)]).close()
+    h = h.union(wedge.extrude(-ph).translate((0, usb_y - ph / 2, 0)).intersect(cylinder(R_OUT, Z_HEAD_TOP, 0)))
+    # Öffnung: oben 45°-Spitze statt flacher Rundung (liegt in der Mulde, fällt kaum auf)
+    hole_w, hole_h, hole_r = USB_HOLE
+    hole = cq.Workplane("YZ").rect(hole_h, hole_w).extrude(10).edges("|X").fillet(hole_r)
+    z_t = hole_w / 2
+    tip = cq.Workplane("YZ").polyline([(-hole_h / 2, z_t - 0.88), (hole_h / 2, z_t - 0.88), (0, z_t + 1.02)]).close().extrude(10)
+    h = h.cut(hole.union(tip).translate((front - 10, usb_y, usb_z)))
 
     # Lichtfenster über dem BH1750: Bohrung mit innerer Schulter für den Fenstereinsatz (window_plug)
     angle, lz = window_axis()
@@ -295,10 +327,11 @@ def head() -> cq.Workplane:
     through = cq.Workplane("YZ").circle(WINDOW_R - WINDOW_LIP_W).extrude(R_OUT + 5)
     h = h.cut(seat.union(through).rotate((0, 0, 0), (0, 0, 1), angle).translate((0, 0, lz)))
 
-    # Lüftung für den AHT20 (Unterseite, -Y): senkrechte Schlitze (oben nur 1,2 mm Brücke, kein waagerechter Überhang)
+    # Lüftung für den AHT20 (Unterseite, -Y): senkrechte Schlitze, oben 45°-Spitze (keine Brücke)
     ax, _, az = pcb_to_case(-38.4, 13.95)
+    slot = [(-0.6, -4.0), (0.6, -4.0), (0.6, 3.4), (0.0, 4.0), (-0.6, 3.4)]
     for i in range(4):
-        vent = cq.Workplane("XZ").rect(1.2, 8.0).extrude(-20).edges("|Y").fillet(0.55).translate((ax + 3.0 + (i - 1.5) * 2.4, -R_OUT - 5, az + 0.9))
+        vent = cq.Workplane("XZ").polyline(slot).close().extrude(-20).translate((ax + 3.0 + (i - 1.5) * 2.4, -R_OUT - 5, az + 0.9))
         h = h.cut(vent)
     return h
 

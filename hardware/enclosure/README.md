@@ -27,12 +27,16 @@ Dazu neutralvernetzendes Silikon für den Bodenschlitz.
 | `animation_frames.png` | Standbilder der Animation |
 
 Erzeugen: `pip install cadquery`, dann `python callgreen_case.py` und `python check_all.py <platine.step>`.
+Druckbarkeit: `pip install trimesh shapely networkx matplotlib`, dann `python check_overhangs.py head.stl body.stl window.stl [--png bild.png]`
+(schneidet in 0,2-mm-Schichten wie ein Slicer und meldet jede Stelle, die mehr als 45° frei hängt; erfasst auch gekrümmte dünne Wände).
 
 ## Druck
 - PETG, 0,4-mm-Düse, 0,2 mm Schicht, 4 Wände, 25 % Füllung. Rohr und Kopf in beliebiger Farbe.
 - Fenstereinsatz: naturfarbenes PETG, 100 % Füllung, auf der flachen Innenseite stehend.
-- Rohr und Kopf stehend ohne Stützmaterial (Kopf auf der offenen Unterkante). Innere Absätze, Federzungen,
-  Haken und Kuppelinnenseite sind unter 45° oder als kurze Brücke ausgeführt.
+- Rohr und Kopf stehend ohne Stützmaterial (Kopf auf der offenen Unterkante). Alles innen unter 45°
+  (Schienen- und Nutenden, Anschläge, USB-Öffnung mit 45°-Spitze, Lüftungsschlitze spitz, Kabelkanal durchgehend).
+- Bewusst übrig (Stand 30.11., `check_overhangs.py`): flache Decke in der Kuppel (~12 mm Brücke, bleibt so),
+  Oberkante der Fensterbohrung (0,7 mm), Decke der Bajonett-Nuten (0,5 mm; Bajonett druckt nachweislich gut).
 
 ## Montage
 1. Sonde (Buchse zur +Y-Seite, d. h. Richtung Lichtfenster) von oben durch die Nut bis in den Bodenschlitz schieben;
