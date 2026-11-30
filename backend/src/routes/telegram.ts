@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
 import { convex } from '../lib/convex.js'
-import { TELEGRAM_BOT_TOKEN } from '../config.js'
+import { timingSafeEqual } from 'node:crypto'
+import { CONVEX_BACKEND_SECRET, TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET } from '../config.js'
 
 const convexApiPromise = import('../../../convex/_generated/api.js')
 
@@ -33,7 +34,22 @@ const sendTelegramMessage = async (chatId: string, text: string) => {
     }
 }
 
+const safeEqual = (left: string, right: string): boolean => {
+    const a = Buffer.from(left)
+    const b = Buffer.from(right)
+    return a.length === b.length && timingSafeEqual(a, b)
+}
+
+if (!TELEGRAM_WEBHOOK_SECRET) {
+    console.warn('[telegram/webhook] TELEGRAM_WEBHOOK_SECRET fehlt: Webhook nimmt Updates ohne Absenderprüfung an')
+}
+
 telegramRouter.post('/webhook', async (c) => {
+    // Nur Telegram kennt den secret_token aus setWebhook.
+    if (TELEGRAM_WEBHOOK_SECRET && !safeEqual(c.req.header('X-Telegram-Bot-Api-Secret-Token') ?? '', TELEGRAM_WEBHOOK_SECRET)) {
+        return c.json({ error: 'forbidden' }, 403)
+    }
+
     const body = await c.req.json().catch(() => null)
 
     if (!body || typeof body !== 'object') {
@@ -71,6 +87,7 @@ telegramRouter.post('/webhook', async (c) => {
         await convex.mutation(api.users.connectTelegramByCode, {
             code,
             chat_id: chatIdString,
+            backend_secret: CONVEX_BACKEND_SECRET,
         })
 
         await sendTelegramMessage(chatIdString, 'Du bist jetzt mit Planty verbunden! 🌱')

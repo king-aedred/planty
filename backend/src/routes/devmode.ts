@@ -219,6 +219,7 @@ devModeRouter.post('/simulate', async (c) => {
     const result = (await convex.mutation(api.http.createReading, {
       ...reading,
       session_id: sessionId,
+      backend_secret: CONVEX_BACKEND_SECRET,
     })) as { ok: true; id: string }
     insertedIds.push(result.id)
 
@@ -402,6 +403,7 @@ devModeRouter.post('/trigger-cron', async (c) => {
     const session = (await convex.query(api.readings.getSession, {
       sensor_id: sensorId,
       date,
+      backend_secret: CONVEX_BACKEND_SECRET,
     })) as { _id: string } | null
 
     if (!session) {

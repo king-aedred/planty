@@ -84,6 +84,7 @@ export const handleSensorAlert = async (input: {
 
   const user = (await convex.query(api.users.getUserByClerkIdForProcessor, {
     clerk_id: input.clerk_id,
+    backend_secret: CONVEX_BACKEND_SECRET,
   })) as UserLookup | null
 
   if (!user) {
@@ -149,6 +150,7 @@ export const handleSensorProblem = async (input: {
 
   const user = (await convex.query(api.users.getUserByClerkIdForProcessor, {
     clerk_id: plant.clerk_id,
+    backend_secret: CONVEX_BACKEND_SECRET,
   })) as UserLookup | null
 
   if (!user) {

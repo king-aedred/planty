@@ -1,4 +1,4 @@
-import { mutation } from "./_generated/server";
+import { internalMutation } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
 import { v } from "convex/values";
 
@@ -27,7 +27,8 @@ const buildNotificationRules = (channels: Array<"push" | "telegram" | "call">) =
   critical: channels,
 });
 
-export const migrateLegacyNotificationRules = mutation({
+// Intern: nur per `npx convex run migrations:migrateLegacyNotificationRules` (Admin).
+export const migrateLegacyNotificationRules = internalMutation({
   args: {
     dryRun: v.optional(v.boolean()),
   },

@@ -1,5 +1,5 @@
 import { httpRouter } from "convex/server";
-import { httpAction, mutation, query } from "./_generated/server";
+import { httpAction, internalMutation, mutation, query } from "./_generated/server";
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { v } from "convex/values";
@@ -31,7 +31,8 @@ const rejectDeviceAuth = (auth: DeviceAuth): Response | null => {
 const rejectSensorMismatch = (auth: DeviceAuth, sensorId: string): Response | null =>
     auth.kind === "ok" && auth.device_id !== sensorId ? jsonResponse(403, { error: "device_mismatch" }) : null
 
-export const createSensorLog = mutation({
+// Intern: nur über POST /logs (mit Geräteprüfung) erreichbar, nicht direkt per Convex-Client.
+export const createSensorLog = internalMutation({
     args: {
         sensor_id: v.string(),
         cycle_timestamp: v.string(),
@@ -68,6 +69,19 @@ export const getSensorLogsBySensor = query({
         sensor_id: v.string(),
     },
     handler: async (ctx, args) => {
+        // Nur Logs eigener Sensoren (Devmode in der App).
+        const identity = await ctx.auth.getUserIdentity()
+        if (!identity) {
+            return []
+        }
+        const sensor = await ctx.db
+            .query("sensors")
+            .withIndex("by_device_id", (q) => q.eq("device_id", args.sensor_id))
+            .first()
+        if (!sensor || sensor.clerk_id !== identity.subject) {
+            return []
+        }
+
         return await ctx.db
             .query("sensor_logs")
             .withIndex("by_sensor_and_time", (q) => q.eq("sensor_id", args.sensor_id))
@@ -85,8 +99,15 @@ export const createReading = mutation({
         light_level: v.number(),
         battery_voltage: v.optional(v.number()),
         timestamp: v.string(),
+        backend_secret: v.string(),
     },
     handler: async (ctx, args) => {
+        // Nur /readings (mit Geräteprüfung) und der Hono-Devmode dürfen Messungen anlegen.
+        const expectedSecret = process.env.BACKEND_SECRET
+        if (!expectedSecret || args.backend_secret !== expectedSecret) {
+            throw new Error("Unauthorized: invalid backend secret")
+        }
+
         const id = await ctx.db.insert("readings", {
             sensor_id: args.sensor_id,
             session_id: args.session_id,
@@ -101,7 +122,8 @@ export const createReading = mutation({
     },
 })
 
-export const hello = mutation({
+// Intern: nur über POST /hello erreichbar (v6-Geräte).
+export const hello = internalMutation({
     args: {
         device_id: v.string(),
         timestamp: v.string(),
@@ -140,13 +162,6 @@ export const hello = mutation({
         })
 
         return { ok: true, device_id: args.device_id }
-    },
-})
-
-export const getReadings = query({
-    args: {},
-    handler: async (ctx) => {
-        return await ctx.db.query("readings").collect()
     },
 })
 
@@ -241,7 +256,7 @@ http.route({
                 })
             }
 
-            const result = await ctx.runMutation(api.http.hello, body)
+            const result = await ctx.runMutation(internal.http.hello, body)
             return new Response(JSON.stringify(result), {
                 status: 200,
                 headers: { "Content-Type": "application/json" },
@@ -285,7 +300,7 @@ http.route({
                 return mismatch
             }
 
-            const result = await ctx.runMutation(api.http.createSensorLog, {
+            const result = await ctx.runMutation(internal.http.createSensorLog, {
                 ...body,
                 created_at: Date.now(),
             })
@@ -403,6 +418,7 @@ http.route({ //reagiert auf POSTs auf /readings
             const result = await ctx.runMutation(api.http.createReading, {
                 ...body,
                 session_id: sessionId,
+                backend_secret: process.env.BACKEND_SECRET ?? '',
             })
 
             const readingsCount = await ctx.runMutation(api.readings.incrementSessionReadings, {
@@ -447,19 +463,6 @@ http.route({ //reagiert auf POSTs auf /readings
             })
         }
     })
-})
-
-http.route({
-    path: "/readings",
-    method: "GET",
-    handler: httpAction(async (ctx) => {
-        const readings = await ctx.runQuery(api.http.getReadings, {})
-
-        return new Response(JSON.stringify(readings), {
-           status: 200,
-           headers: { "Content-Type": "application/json" },  
-        })
-    }),
 })
 
 // Firmware v7: ein Request pro Messzyklus, Bearer-Token Pflicht (siehe convex/device_readings.ts).

@@ -3,6 +3,7 @@ import type { ActionCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { v } from "convex/values";
+import { closeOpenCommands } from "./device_commands";
 
 // Onboarding und Claim nach Vertrag Firmware v7 (Abschnitt 3 und 4).
 // Ablauf: App holt createClaimToken -> gibt ihn per BLE ans Gerät -> Gerät ruft POST /device/claim.
@@ -162,6 +163,8 @@ export const claimDevice = internalMutation({
     device_token_hash: v.string(),
     fw_version: v.optional(v.string()),
     hw_rev: v.optional(v.string()),
+    // Hash des bisherigen device_token, das die Firmware (ab 7.0.11) als Besitznachweis mitschickt.
+    previous_device_token_hash: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const now = Date.now();
@@ -171,15 +174,28 @@ export const claimDevice = internalMutation({
       .first();
 
     if (!claim || claim.used_at !== undefined || claim.expires_at < now) {
-      return { ok: false } as const;
+      return { ok: false, reason: "claim_token_invalid" } as const;
     }
-
-    await ctx.db.patch(claim._id, { used_at: now, device_id: args.device_id });
 
     const sensor = await ctx.db
       .query("sensors")
       .withIndex("by_device_id", (q) => q.eq("device_id", args.device_id))
       .first();
+
+    // Besitzwechsel nur mit Nachweis: Ein Sensor, der einem anderen Konto gehört, lässt sich nur neu
+    // claimen, wenn das Gerät sein aktuelles device_token mitschickt. Sonst könnte jeder mit einem
+    // eigenen Claim-Token eine fremde device_id übernehmen, ohne das Gerät je in der Hand zu haben.
+    // Freigegebene Sensoren (removeSensor, factory_reset) haben keinen clerk_id mehr.
+    if (
+      sensor?.clerk_id &&
+      sensor.clerk_id !== claim.clerk_id &&
+      (!args.previous_device_token_hash || args.previous_device_token_hash !== sensor.device_token_hash)
+    ) {
+      // Claim-Token nicht verbrauchen, die App zeigt den Grund an.
+      return { ok: false, reason: "device_owned" } as const;
+    }
+
+    await ctx.db.patch(claim._id, { used_at: now, device_id: args.device_id });
 
     // Jeder Claim stellt ein neues device_token aus, das alte wird damit ungültig.
     const ownership = {
@@ -205,6 +221,9 @@ export const claimDevice = internalMutation({
     }
 
     await ctx.db.patch(sensor._id, { ...ownership, claimed_at: now });
+
+    // Offene Befehle des Vorbesitzers (z. B. factory_reset, set_wifi mit Passwort) nicht mehr ausliefern.
+    await closeOpenCommands(ctx, args.device_id, "owner_changed");
 
     if (previousOwner) {
       // Physischer Besitz zählt: Gerät wechselt den Besitzer. Pflanzen des alten
@@ -322,14 +341,16 @@ export const claimDeviceHttp = httpAction(async (ctx, request) => {
     return jsonResponse(400, { error: "invalid_json" });
   }
 
-  const { device_id, claim_token, fw_version, hw_rev } = body;
+  const { device_id, claim_token, fw_version, hw_rev, previous_device_token } = body;
   if (
     typeof device_id !== "string" ||
     !DEVICE_ID_PATTERN.test(device_id) ||
     typeof claim_token !== "string" ||
     !CLAIM_TOKEN_PATTERN.test(claim_token) ||
     !isOptionalMeta(fw_version) ||
-    !isOptionalMeta(hw_rev)
+    !isOptionalMeta(hw_rev) ||
+    (previous_device_token !== undefined &&
+      (typeof previous_device_token !== "string" || previous_device_token.length > MAX_TOKEN_LENGTH))
   ) {
     return jsonResponse(400, { error: "invalid_request" });
   }
@@ -341,9 +362,16 @@ export const claimDeviceHttp = httpAction(async (ctx, request) => {
     device_token_hash: await sha256Hex(deviceToken),
     fw_version: fw_version as string | undefined,
     hw_rev: hw_rev as string | undefined,
+    ...(typeof previous_device_token === "string" && previous_device_token.length > 0
+      ? { previous_device_token_hash: await sha256Hex(previous_device_token) }
+      : {}),
   });
 
   if (!result.ok) {
+    if (result.reason === "device_owned") {
+      console.warn("[device/claim] rejected: device owned by another account", { device_id });
+      return jsonResponse(409, { error: "device_owned" });
+    }
     return jsonResponse(410, { error: "claim_token_invalid" });
   }
 

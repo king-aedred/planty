@@ -52,7 +52,9 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 const claimFailureMessage = (http?: number) =>
   http === 410
     ? 'Die Kopplung ist abgelaufen. Starte sie bitte neu.'
-    : `Dein Sensor ist im WLAN, konnte sich aber nicht bei Callgreen anmelden${http ? ` (Fehler ${http})` : ''}. Hat dein WLAN Internetzugang?`
+    : http === 409
+      ? 'Dieser Sensor ist noch mit einem anderen Konto verbunden. Der bisherige Besitzer muss ihn zuerst in seiner App entfernen.'
+      : `Dein Sensor ist im WLAN, konnte sich aber nicht bei Callgreen anmelden${http ? ` (Fehler ${http})` : ''}. Hat dein WLAN Internetzugang?`
 
 async function requestBluetoothPermission() {
   if (Platform.OS !== 'android') return true

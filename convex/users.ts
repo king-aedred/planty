@@ -10,6 +10,22 @@ const notificationRulesValue = v.object({
   critical: v.array(notificationChannelValue),
 });
 
+// Kalendertag in deutscher Ortszeit (YYYY-MM-DD): das Tageslimit beginnt um Mitternacht, nicht um 1/2 Uhr.
+const berlinDate = (timestamp: number) =>
+  new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Berlin", year: "numeric", month: "2-digit", day: "2-digit" }).format(
+    new Date(timestamp),
+  );
+
+// Telegram-Verbindungscode: kurz gültig, damit Durchprobieren der 6 Ziffern praktisch nichts bringt.
+const TELEGRAM_CODE_TTL_MS = 15 * 60 * 1000;
+
+const requireBackendSecret = (backendSecret: string) => {
+  const expectedSecret = process.env.BACKEND_SECRET;
+  if (!expectedSecret || backendSecret !== expectedSecret) {
+    throw new Error("Unauthorized: invalid backend secret");
+  }
+};
+
 const requireSelf = async (ctx: QueryCtx | MutationCtx, clerkId: string) => {
   const identity = await ctx.auth.getUserIdentity();
 
@@ -54,8 +70,11 @@ export const getUserByClerkId = query({
 export const getUserByClerkIdForProcessor = query({
   args: {
     clerk_id: v.string(),
+    backend_secret: v.string(),
   },
   handler: async (ctx, args) => {
+    requireBackendSecret(args.backend_secret);
+
     const user = await ctx.db
       .query("users")
       .withIndex("by_clerk_id", (q) => q.eq("clerk_id", args.clerk_id))
@@ -97,7 +116,7 @@ export const getNotificationCount = query({
       return 0;
     }
 
-    const today = new Date().toISOString().slice(0, 10);
+    const today = berlinDate(Date.now());
 
     if (user.notifications_sent_date !== today) {
       return 0;
@@ -128,7 +147,7 @@ export const incrementNotificationCount = mutation({
       return 0;
     }
 
-    const today = new Date().toISOString().slice(0, 10);
+    const today = berlinDate(Date.now());
     const currentCount = user.notifications_sent_date === today ? (user.notifications_sent_today ?? 0) : 0;
     const nextCount = currentCount + 1;
 
@@ -247,6 +266,7 @@ export const generateTelegramConnectCode = mutation({
 
     await ctx.db.patch(user._id, {
       telegram_connect_code: code,
+      telegram_connect_code_expires_at: Date.now() + TELEGRAM_CODE_TTL_MS,
     });
 
     return code;
@@ -257,8 +277,12 @@ export const connectTelegramByCode = mutation({
   args: {
     code: v.string(),
     chat_id: v.string(),
+    backend_secret: v.string(),
   },
   handler: async (ctx, args) => {
+    // Nur der Telegram-Webhook in Hono darf Codes einlösen, nicht jeder Convex-Client.
+    requireBackendSecret(args.backend_secret);
+
     const normalizedCode = args.code.trim();
 
     if (!normalizedCode) {
@@ -268,13 +292,15 @@ export const connectTelegramByCode = mutation({
     const users = await ctx.db.query("users").collect();
     const user = users.find((entry) => entry.telegram_connect_code === normalizedCode);
 
-    if (!user) {
+    // Codes ohne Ablaufzeit stammen von vor dieser Änderung und gelten nicht mehr.
+    if (!user || !user.telegram_connect_code_expires_at || user.telegram_connect_code_expires_at < Date.now()) {
       throw new Error("Invalid code");
     }
 
     await ctx.db.patch(user._id, {
       telegram_chat_id: args.chat_id,
       telegram_connect_code: undefined,
+      telegram_connect_code_expires_at: undefined,
     });
 
     return user._id;

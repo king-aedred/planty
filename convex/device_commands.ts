@@ -169,8 +169,12 @@ export const releaseSensor = async (ctx: MutationCtx, sensor: Doc<"sensors">, re
     }
   }
 
-  // Auch zeitlich schon abgelaufene, aber noch offene Befehle schließen (Passwort löschen).
-  for (const command of await getOpenCommands(ctx, sensor.device_id, Number.NEGATIVE_INFINITY)) {
+  await closeOpenCommands(ctx, sensor.device_id, reason);
+};
+
+// Alle offenen Befehle eines Geräts schließen, auch zeitlich schon abgelaufene (Passwort löschen).
+export const closeOpenCommands = async (ctx: MutationCtx, deviceId: string, reason: string) => {
+  for (const command of await getOpenCommands(ctx, deviceId, Number.NEGATIVE_INFINITY)) {
     await closeCommand(ctx, command, reason);
   }
 };

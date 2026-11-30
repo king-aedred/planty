@@ -147,8 +147,11 @@ export const getSession = query({
   args: {
     sensor_id: v.string(),
     date: v.string(),
+    backend_secret: v.string(),
   },
   handler: async (ctx, args) => {
+    requireBackendSecret(args.backend_secret)
+
     const sessions = await ctx.db
       .query("sensor_sessions")
       .withIndex("by_sensor_and_started_at", (q) => q.eq("sensor_id", args.sensor_id))

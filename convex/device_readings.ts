@@ -112,7 +112,13 @@ export const storeReadingsBatch = internalMutation({
         last_seen: now,
         status: "active",
         ...(args.fw_version ? { firmware_version: args.fw_version } : {}),
-        ...(args.status?.next_contact_at !== undefined ? { next_contact_at: args.status.next_contact_at * 1000 } : {}),
+        // Nur plausible Werte: Ohne gültige Uhr (kein NTP) schickt das Gerät Zeiten um 1970, das gäbe
+        // sofort einen falschen Offline-Hinweis. Höchstens 1 h in der Vergangenheit, 25 h in der Zukunft.
+        ...(args.status?.next_contact_at !== undefined &&
+        args.status.next_contact_at * 1000 > now - 60 * 60 * 1000 &&
+        args.status.next_contact_at * 1000 < now + 25 * 60 * 60 * 1000
+          ? { next_contact_at: args.status.next_contact_at * 1000 }
+          : {}),
         ...(newest.battery_v !== undefined ? { last_battery_v: newest.battery_v } : {}),
         ...(typeof newest.battery_v === "number" && newest.battery_v > 1
           ? {
@@ -379,7 +385,8 @@ export const getReadingsSince = query({
       .withIndex("by_device_and_measured_at", (q) => q.eq("device_id", args.device_id).gte("measured_at", args.since))
       .take(1000);
 
-    return readings.map((reading) => ({
+    // Nach einem Besitzerwechsel nur die eigenen Messungen zeigen, nicht den Verlauf des Vorbesitzers.
+    return readings.filter((reading) => reading.clerk_id === identity.subject).map((reading) => ({
       measured_at: reading.measured_at,
       moisture_pct: reading.moisture_sensor_error ? null : reading.moisture_pct,
       temperature_c: reading.temperature_c ?? null,

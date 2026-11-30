@@ -182,6 +182,7 @@ const getPlantMessageWindowState = async (clerkId: string): Promise<UserLookup |
 
     return (await convex.query(api.users.getUserByClerkIdForProcessor, {
         clerk_id: clerkId,
+        backend_secret: CONVEX_BACKEND_SECRET,
     })) as UserLookup | null
 }
 
@@ -211,6 +212,12 @@ const createInboxMessage = async (
 
     if (messageState === 'critical' && criticalDays === null) {
         throw new Error('[processor] Missing critical day count for escalation payload')
+    }
+
+    // Mit Firmware v7 kommt pro Messzyklus eine Auswertung. Unauffällige Zyklen erzeugen keine Nachricht,
+    // sonst verbraucht die erste "ok"-Meldung des Tages das Tageslimit und eine spätere Warnung fällt weg.
+    if (type === 'plant_message' && messageState === 'ok' && !options.is_thank_you) {
+        return null
     }
 
     const contactWindowStart = user?.contact_window_start
@@ -325,6 +332,7 @@ const notifyN8nIfNeeded = async (payload: N8nNotificationPayload, options: Notif
 
     const user = (await convex.query(api.users.getUserByClerkIdForProcessor, {
         clerk_id: payload.clerk_id,
+        backend_secret: CONVEX_BACKEND_SECRET,
     })) as UserLookup | null
 
     if (!user) {

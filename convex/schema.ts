@@ -23,6 +23,7 @@ export default defineSchema({
     phone_number: v.optional(v.string()),
     telegram_chat_id: v.optional(v.string()),
     telegram_connect_code: v.optional(v.string()),
+    telegram_connect_code_expires_at: v.optional(v.number()),
     expo_push_token: v.optional(v.string()),
     // Onboarding nach der ersten Anmeldung abgeschlossen (oder übersprungen). Fehlt bei älteren Konten:
     // die App wertet dann vorhandene Pflanzen als „fertig“.

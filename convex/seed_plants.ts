@@ -1,4 +1,4 @@
-import { mutation } from "./_generated/server";
+import { internalMutation } from "./_generated/server";
 import type { MutationCtx } from "./_generated/server";
 import { seedPlantSpeciesEntries, type PlantSpeciesSeed } from "./plant_species";
 
@@ -1050,7 +1050,8 @@ const plantSpeciesSeed: PlantSpeciesSeed[] = [
   }
 ];
 
-export const seedPlants = mutation({
+// Intern: `npx convex run seed_plants:seedPlants`
+export const seedPlants = internalMutation({
   args: {},
   handler: async (ctx: MutationCtx) => {
     return await seedPlantSpeciesEntries(ctx, plantSpeciesSeed);

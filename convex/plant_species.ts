@@ -1,4 +1,4 @@
-import { mutation, query } from "./_generated/server";
+import { internalMutation, query } from "./_generated/server";
 import type { MutationCtx } from "./_generated/server";
 import type { Doc } from "./_generated/dataModel";
 import { v } from "convex/values";
@@ -81,7 +81,8 @@ export const getPlantSpeciesById = query({
   },
 });
 
-export const seedPlantSpecies = mutation({
+// Intern: nur per `npx convex run plant_species:seedPlantSpecies` (Admin), nicht aus App oder Internet.
+export const seedPlantSpecies = internalMutation({
   args: {
     species: v.array(plantSpeciesSeedSchema),
   },
