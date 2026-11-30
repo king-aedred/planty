@@ -70,6 +70,8 @@ void app_main(void)
             ESP_LOGW(TAG, "Modus: %s + AKTIV -> Messzyklus", usb ? "USB" : "Akku");
             cycle_result_t r = cycle_run(wake_cause, usb);
             wake_cause = "timer";  // weitere Zyklen in diesem Boot laufen nach Plan
+            // Vor jedem Schlaf: unbestaetigte Firmware in die Probezeit statt Bootloader-Rollback
+            ota_cycle_done(r.attempted, r.http == 200);
             if (r.wifi_ok && r.commands_pending && device_state() == DEV_ACTIVE) {
                 // Auch im Akkubetrieb sofort abholen (Vertrag v7 §5)
                 commands_poll(sensors_vbus_present());

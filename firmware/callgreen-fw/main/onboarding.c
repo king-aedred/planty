@@ -241,10 +241,16 @@ static void do_claim(const char *claim_token)
     device_redact(claim_token, red, sizeof(red));
     ESP_LOGI(TAG, "POST /device/claim (claim_token %s)", red);
 
-    char body[256];
+    // Bisheriges device_token als Besitznachweis: Ein Sensor, der schon einem Konto gehoert,
+    // laesst sich nur mit diesem Token neu claimen (oder nachdem der Besitzer ihn freigegeben hat).
+    char prev[DEVICE_TOKEN_MAX + 32] = "";
+    if (device_token()[0]) {
+        snprintf(prev, sizeof(prev), ",\"previous_device_token\":\"%s\"", device_token());
+    }
+    char body[384];
     snprintf(body, sizeof(body),
-             "{\"device_id\":\"%s\",\"claim_token\":\"%s\",\"fw_version\":\"%s\",\"hw_rev\":\"%s\"}",
-             device_id(), claim_token, CALLGREEN_FW_VERSION, CALLGREEN_HW_REV);
+             "{\"device_id\":\"%s\",\"claim_token\":\"%s\",\"fw_version\":\"%s\",\"hw_rev\":\"%s\"%s}",
+             device_id(), claim_token, CALLGREEN_FW_VERSION, CALLGREEN_HW_REV, prev);
     char *resp = calloc(1, 1024);
     int code = net_post_json("/device/claim", body, false, resp, resp ? 1024 : 0);
 
@@ -264,6 +270,8 @@ static void do_claim(const char *claim_token)
         cJSON_Delete(root);
     } else if (code == 400) {
         ESP_LOGE(TAG, "Claim fehlgeschlagen: 400 (ungueltige Anfrage)");
+    } else if (code == 409) {
+        ESP_LOGE(TAG, "Claim abgelehnt: 409 (Sensor gehoert noch einem anderen Konto)");
     } else if (code == 410) {
         ESP_LOGE(TAG, "Claim fehlgeschlagen: 410 (claim_token abgelaufen oder verbraucht)");
     } else {

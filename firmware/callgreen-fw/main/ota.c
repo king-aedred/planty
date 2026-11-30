@@ -39,7 +39,9 @@ static const char *TAG = "ota";
 #define RESP_MAX         1024
 #define NVS_NAMESPACE    "callgreen"
 #define NVS_KEY_OTA      "ota_state"
+// probation_left liegt im frueheren Padding (Groesse unveraendert, war per memset 0): Version bleibt 1
 #define STORE_VERSION    1
+#define OTA_PROBATION_CYCLES 3
 #define FAIL_MAGIC       0x4F544146  // "OTAF"
 
 typedef struct {
@@ -53,6 +55,7 @@ typedef struct {
     uint32_t version;
     char     blocked[OTA_VER_MAX + 1];  // zurueckgerollte Version
     uint8_t  report_pending;            // noch nicht per Batch gemeldet
+    uint8_t  probation_left;            // Probezeit nach OTA: versuchte Zyklen bis zum Rollback (0 = aus)
 } ota_store_t;
 
 // Fehlversuche ueber Deep Sleep (geht bei Stromverlust verloren, dann wird einfach neu versucht)
@@ -158,16 +161,66 @@ void ota_boot_check(void)
 #endif
 }
 
-void ota_mark_valid_if_pending(void)
+static bool mark_valid(void)
 {
-    if (!s_pending_verify) return;
+    if (!s_pending_verify) return true;
     esp_err_t err = esp_ota_mark_app_valid_cancel_rollback();
     if (err == ESP_OK) {
         s_pending_verify = false;
         ESP_LOGW(TAG, "%s als gueltig markiert, Rollback abgebrochen", running_version());
-    } else {
-        ESP_LOGE(TAG, "Als gueltig markieren: %s", esp_err_to_name(err));
+        return true;
     }
+    ESP_LOGE(TAG, "Als gueltig markieren: %s", esp_err_to_name(err));
+    return false;
+}
+
+static void probation_set(uint8_t left)
+{
+    if (s_store.probation_left == left) return;
+    s_store.probation_left = left;
+    store_save();
+}
+
+void ota_mark_valid_if_pending(void)
+{
+    mark_valid();
+    if (s_store.probation_left) {
+        ESP_LOGW(TAG, "%s: Backend bestaetigt, Probezeit beendet", running_version());
+        probation_set(0);
+    }
+}
+
+void ota_cycle_done(bool attempted, bool backend_ok)
+{
+    if (backend_ok) {
+        ota_mark_valid_if_pending();
+        return;
+    }
+    if (s_pending_verify) {
+        // Noch kein Batch-200 nach dem Update. Ohne Markieren wuerde schon der naechste
+        // Aufwachvorgang zurueckrollen, auch wenn nur WLAN oder Backend kurz weg waren.
+        if (!mark_valid()) return;
+        ESP_LOGW(TAG, "%s: noch ohne Backend-Bestaetigung, Probezeit %d Zyklen", running_version(),
+                 OTA_PROBATION_CYCLES);
+        probation_set(OTA_PROBATION_CYCLES);
+    }
+    if (!s_store.probation_left || !attempted) {
+        // Akkuschutz oder Backoff: kein Versuch, zaehlt nicht
+        return;
+    }
+    uint8_t left = s_store.probation_left - 1;
+    if (left > 0) {
+        ESP_LOGW(TAG, "%s: Zyklus ohne Backend-Bestaetigung, Probezeit noch %u", running_version(), left);
+        probation_set(left);
+        return;
+    }
+    ESP_LOGE(TAG, "%s: %d Zyklen ohne Backend-Bestaetigung, Rollback auf die vorige Firmware",
+             running_version(), OTA_PROBATION_CYCLES);
+    probation_set(0);
+    net_wifi_off();
+    esp_err_t err = esp_ota_mark_app_invalid_rollback_and_reboot();
+    // Nur bei Fehler zurueck (z. B. keine gueltige vorige Partition): weiterlaufen
+    ESP_LOGE(TAG, "Rollback nicht moeglich: %s", esp_err_to_name(err));
 }
 
 const char *ota_rollback_version(void)

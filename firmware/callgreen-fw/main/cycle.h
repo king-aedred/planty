@@ -6,6 +6,7 @@
 typedef struct {
     uint64_t sleep_s;           // Sekunden bis zum naechsten Slot
     bool     wifi_ok;           // WLAN war verbunden
+    bool     attempted;         // WLAN-Verbindung wurde versucht (false: Akkuschutz oder Backoff)
     int      http;              // Ergebnis von /readings/batch (0 = nicht gesendet)
     bool     commands_pending;  // Backend meldet offene Befehle
 } cycle_result_t;

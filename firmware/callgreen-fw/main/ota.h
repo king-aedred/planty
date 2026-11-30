@@ -18,8 +18,16 @@ typedef enum {
 // Beim Start: laufende Partition und Zustand loggen, Rollback erkennen und Version sperren
 void ota_boot_check(void);
 
-// Nach der ersten Backend-Antwort 200 aufrufen: neue Firmware als gueltig markieren
+// Nach jeder Backend-Antwort 200 aufrufen: neue Firmware als gueltig markieren, Probezeit beenden
 void ota_mark_valid_if_pending(void);
+
+// Nach jedem Messzyklus aufrufen, bevor das Geraet schlaeft (Deep Sleep = Neustart).
+// Ohne diesen Aufruf wuerde der Bootloader eine noch unbestaetigte Firmware schon nach einem
+// einzigen WLAN-Aussetzer oder 5xx zurueckrollen. Stattdessen: als gueltig markieren und eine
+// Probezeit starten; erst wenn in OTA_PROBATION_CYCLES versuchten Zyklen kein Batch-200 kommt,
+// wird aktiv zurueckgerollt. Abstuerze vor diesem Aufruf rollen wie bisher sofort zurueck.
+// attempted: WLAN wurde versucht; backend_ok: Batch mit 200 bestaetigt.
+void ota_cycle_done(bool attempted, bool backend_ok);
 
 // Fuer status.ota_rollback_version im Batch: Version oder NULL. Nach Batch-200 ota_rollback_reported().
 const char *ota_rollback_version(void);

@@ -295,6 +295,10 @@ static int send_batch(const char *wake_cause, uint32_t wifi_ms, int rssi, uint32
     } else if (code == 401) {
         // net hat Token und Puffer bereits geloescht (v8 Abschnitt 5.7)
         ESP_LOGE(TAG, "401: Token abgelehnt");
+    } else if (code == 408 || code == 429) {
+        // Zeitlimit oder Rate-Limit: Daten sind gueltig, beim naechsten Kontakt erneut senden
+        ESP_LOGW(TAG, "HTTP %d: %d Messungen bleiben im Puffer", code, g_persist.buf_count);
+        state_set_flag(FLAG_SEND_FAILED);
     } else if (code >= 400 && code < 500) {
         // Vertrag Abschnitt 10: verwerfen, nicht endlos wiederholen, im naechsten Status melden
         ESP_LOGE(TAG, "HTTP %d: %d Messungen verworfen", code, g_persist.buf_count);
@@ -313,7 +317,7 @@ cycle_result_t cycle_run(const char *wake_cause, bool usb)
 {
     persist_t *p = &g_persist;
     const cg_config_t *cfg = config_get();
-    cycle_result_t res = {.sleep_s = FALLBACK_SLEEP_S, .wifi_ok = false};
+    cycle_result_t res = {.sleep_s = FALLBACK_SLEEP_S, .wifi_ok = false, .attempted = false};
 
     p->boot_count++;
     ESP_LOGI(TAG, "Zyklus #%lu, Weckgrund %s, Fehler-Flags 0x%02X, Puffer %u",
@@ -349,6 +353,7 @@ cycle_result_t cycle_run(const char *wake_cause, bool usb)
 
     // ---------- WLAN ----------
     ESP_LOGI(TAG, "Verbinde WLAN...");
+    res.attempted = true;
     int64_t wifi_start = esp_timer_get_time();
     bool wifi_ok = net_wifi_connect(WIFI_TIMEOUT_MS);
     uint32_t wifi_ms = (uint32_t)((esp_timer_get_time() - wifi_start) / 1000);
