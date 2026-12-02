@@ -28,6 +28,13 @@ const ANALYSIS_TIMEOUT_MS = 10 * 60 * 1000
 const MAX_IMAGE_BYTES = 15 * 1024 * 1024
 const MAX_BODY_BYTES = 40 * 1024 * 1024
 const MAX_PARALLEL_ANALYSES = 2
+// Erlaubte Host-Namen (Schutz gegen DNS-Rebinding). Port egal.
+const ALLOWED_HOSTNAMES = new Set(
+  (process.env.FEEDBACK_HOSTNAMES ?? '127.0.0.1,localhost,100.86.32.59,home.tailda2f01.ts.net')
+    .split(',')
+    .map((h) => h.trim().toLowerCase())
+    .filter(Boolean),
+)
 // Nur diese Seiten dürfen aus dem Browser schreiben (Vorschau direkt, lokal, über tailscale serve).
 const ALLOWED_ORIGINS = new Set(
   (process.env.FEEDBACK_ORIGINS ?? 'http://100.86.32.59:8099,http://localhost:8099,http://127.0.0.1:8099,https://home.tailda2f01.ts.net')
@@ -289,20 +296,20 @@ async function runAnalysis(id: string) {
       child.stderr.on('data', (d) => (err += d))
       child.on('error', (e) => {
         clearTimeout(timer)
-        void finish({ status: 'fehler', error: `Claude konnte nicht gestartet werden: ${e.message}` }).then(resolve)
+        void finish({ status: 'fehler', error: `Claude konnte nicht gestartet werden: ${e.message}` }).finally(resolve)
       })
       child.on('close', (code, signal) => {
         clearTimeout(timer)
         if (code === 0 && out.trim()) {
-          void finish({ status: 'fertig', text: out.trim().slice(0, 100_000) }).then(resolve)
+          void finish({ status: 'fertig', text: out.trim().slice(0, 100_000) }).finally(resolve)
         } else {
           const reason = signal ? `abgebrochen (${signal})` : `Exit-Code ${code}`
-          void finish({ status: 'fehler', error: `Analyse ${reason}. ${err.trim().slice(-2000)}` }).then(resolve)
+          void finish({ status: 'fehler', error: `Analyse ${reason}. ${err.trim().slice(-2000)}` }).finally(resolve)
         }
       })
       child.stdin.end(buildPrompt(ticket, dir))
     } catch (e) {
-      void finish({ status: 'fehler', error: String(e) }).then(resolve)
+      void finish({ status: 'fehler', error: String(e) }).finally(resolve)
     }
   })
 }
@@ -414,6 +421,11 @@ const app = new Hono()
 // Netzwerkseitig nur lokal und im Tailnet (Bindung unten). Zusätzlich darf aus dem Browser nur die
 // Vorschau selbst zugreifen: CORS nur für bekannte Ursprünge, schreibende Anfragen mit fremdem
 // Origin werden abgelehnt, und nur echtes JSON (erzwingt den CORS-Preflight).
+app.use('*', async (c, next) => {
+  const host = (c.req.header('host') ?? '').toLowerCase().replace(/:\d+$/, '').replace(/^\[|\]$/g, '')
+  if (!ALLOWED_HOSTNAMES.has(host)) return c.json({ error: 'Host nicht erlaubt' }, 421)
+  await next()
+})
 app.use('*', cors({ origin: (origin) => (ALLOWED_ORIGINS.has(origin) ? origin : null), allowMethods: ['GET', 'POST', 'PATCH', 'OPTIONS'] }))
 app.use('*', async (c, next) => {
   const method = c.req.method

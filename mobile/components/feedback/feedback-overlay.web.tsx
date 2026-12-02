@@ -127,7 +127,9 @@ function toRect(r: DOMRect): Rect {
 function screenHint(): string[] {
   const center = document.elementFromPoint(window.innerWidth / 2, window.innerHeight / 2)
   if (!center) return []
-  return componentChain(center, 20).filter((n) => /Screen|Page|Flow|Dashboard|Preview|Sheet|List|Settings|Detail/.test(n)).slice(0, 4)
+  return componentChain(center, 20)
+    .filter((n) => /(Screen|Page|Flow|Dashboard|DashboardContent|Sheet|Settings|Detail|Overview|Index|Inbox)$|^Preview|Preview$/.test(n))
+    .slice(0, 4)
 }
 
 function boundsOf(points: [number, number][]): Rect {
@@ -176,8 +178,9 @@ async function composeAnnotated(snapshot: Snapshot, markers: FeedbackMarker[], p
     }
     // Nummer
     const r = 11 * s
-    const cx = Math.max(r, m.rect.x * s)
-    const cy = Math.max(r, m.rect.y * s)
+    // Außen links oben an der Markierung, damit die Nummer nichts verdeckt.
+    const cx = Math.max(r, m.rect.x * s - r + 2 * s)
+    const cy = Math.max(r, m.rect.y * s - r + 2 * s)
     ctx.fillStyle = palette.critical
     ctx.beginPath()
     ctx.arc(cx, cy, r, 0, Math.PI * 2)
@@ -473,7 +476,7 @@ export function FeedbackOverlay() {
             <button
               key={m.n}
               type="button"
-              style={{ ...s.badge, left: Math.max(2, m.rect.x - 11), top: Math.max(2, m.rect.y - 11) }}
+              style={{ ...s.badge, left: Math.max(0, m.rect.x - 20), top: Math.max(0, m.rect.y - 20) }}
               onClick={() => {
                 setPanelOpen(true)
                 setTimeout(() => noteRefs.current.get(m.n)?.focus(), 30)

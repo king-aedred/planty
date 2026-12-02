@@ -46,7 +46,7 @@ const MONO = Platform.select({ web: 'ui-monospace, SFMono-Regular, Menlo, Consol
 
 function ticketTitle(t: FeedbackTicket) {
   // Titel = innerste Screen-Komponente („Screen: A › B“ → „A“), sonst die Route.
-  return t.title?.replace(/^Screen: /, '').split(' › ')[0] || t.route
+  return t.title?.replace(/^Screen: /, '').split(' › ')[0].replace(/\(.*\)$/, '') || t.route
 }
 
 export default function FeedbackInbox() {
