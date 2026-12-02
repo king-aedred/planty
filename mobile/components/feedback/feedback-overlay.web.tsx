@@ -287,6 +287,17 @@ export function FeedbackOverlay() {
     setHover({ el, rect: toRect(el.getBoundingClientRect()), label: componentChain(el, 1)[0] ?? el.tagName.toLowerCase() })
   }, [hoverDepth, tool])
 
+  // Team (mit Schlüssel): direkt in die Feedback-Inbox, auch aus dem Handyrahmen heraus.
+  // Tester: Liste aller Rückmeldungen mit Verlauf und Variantenwahl im Overlay.
+  const openList = useCallback(() => {
+    if (getTeamToken()) {
+      const target = window.top ?? window
+      target.location.href = '/preview/feedback'
+      return
+    }
+    setBrowserOpen(true)
+  }, [])
+
   const start = useCallback(async () => {
     setPhase('capturing')
     setMessage('')
@@ -453,7 +464,7 @@ export function FeedbackOverlay() {
             </div>
           )}
           <div style={s.fabRow}>
-            <button type="button" style={s.fabSecondary} onClick={() => setBrowserOpen(true)} aria-label="Alle Rückmeldungen ansehen" title="Alle Rückmeldungen">
+            <button type="button" style={s.fabSecondary} onClick={openList} aria-label="Alle Rückmeldungen ansehen" title={getTeamToken() ? 'Feedback-Inbox öffnen' : 'Alle Rückmeldungen'}>
               <Icon name="list" color={FEEDBACK_PINK} />
             </button>
             <button type="button" style={s.fab} onClick={start} disabled={phase === 'capturing'} aria-label="Feedback geben" title="Feedback zu diesem Screen geben">
