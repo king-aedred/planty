@@ -30,6 +30,8 @@ const ANALYSIS_TIMEOUT_MS = 10 * 60 * 1000
 const MAX_IMAGE_BYTES = 15 * 1024 * 1024
 const MAX_BODY_BYTES = 40 * 1024 * 1024
 const MAX_PARALLEL_ANALYSES = 2
+// Automatik (Standard an): neues Ticket → Varianten → Antwort an den Tester; Auswahl → Einbau → „Eingebaut“.
+const AUTO = process.env.FEEDBACK_AUTO !== '0'
 // Erlaubte Host-Namen (Schutz gegen DNS-Rebinding). Port egal.
 const ALLOWED_HOSTNAMES = new Set(
   (process.env.FEEDBACK_HOSTNAMES ?? '127.0.0.1,localhost,100.86.32.59,home.tailda2f01.ts.net')
@@ -355,6 +357,27 @@ const jobs = createJobs({
   readTicket: (id) => readTicket(id),
   updateTicket: (id, patch) => updateTicket(id, patch as (t: Ticket) => void),
   buildContext: (t, dir) => buildContext(t as Ticket, dir),
+  onFinished: async (id, kind, state) => {
+    if (!AUTO) return
+    await updateTicket(id, (t) => {
+      if (kind === 'variants') {
+        if (state.status === 'fertig' && state.variants?.length) {
+          t.thread.push(teamMessage({ kind: 'variants', text: state.summary || 'Hier sind drei Vorschläge. Welcher gefällt dir am besten?', variants: state.variants.map((v) => ({ id: v.id, label: v.label, image: v.image })) }))
+          if (t.status === 'neu') t.status = 'in_arbeit'
+        } else if (state.status === 'fehler') {
+          t.thread.push(teamMessage({ kind: 'text', text: 'Die Vorschläge haben diesmal nicht geklappt. Hannes schaut sich dein Feedback selbst an.' }))
+        }
+      }
+      if (kind === 'implement') {
+        if (state.status === 'fertig') {
+          t.thread.push(teamMessage({ kind: 'done', text: state.summary, image: state.image }))
+          t.status = 'erledigt'
+        } else if (state.status === 'fehler') {
+          t.thread.push(teamMessage({ kind: 'text', text: 'Der Einbau hat diesmal nicht geklappt. Hannes schaut sich das an.' }))
+        }
+      }
+    })
+  },
 })
 
 // ---------- HTTP ----------
@@ -402,6 +425,7 @@ api.post('/tickets', async (c) => {
   await writeTicket(ticket)
 
   if (body.analyze === true && isTeam(c.req.header('x-team-token'))) scheduleAnalysis(ticket.id)
+  if (AUTO) jobs.schedule(ticket.id, 'variants')
   return c.json({ id: ticket.id }, 201)
 })
 
@@ -503,6 +527,17 @@ api.post('/tickets/:id/messages', async (c) => {
   })
   if (!t) return c.json({ error: 'Nicht gefunden' }, 404)
   if (invalid) return c.json({ error: 'Unbekannte Variante' }, 400)
+  if (AUTO) {
+    if (choice) {
+      // Auswahl (mit Kommentar) → einbauen.
+      jobs.schedule(id, 'implement', text || undefined)
+    } else {
+      // Nur Kommentar, während Vorschläge offen sind → neue Vorschläge mit diesem Kommentar.
+      const lastTeam = [...t.thread].reverse().find((m) => m.from === 'team' && m.kind !== 'text')
+      const lastChoiceAfter = lastTeam ? t.thread.slice(t.thread.indexOf(lastTeam)).some((m) => m.kind === 'choice') : false
+      if (lastTeam?.kind === 'variants' && !lastChoiceAfter) jobs.schedule(id, 'variants', text)
+    }
+  }
   return c.json(t, 201)
 })
 

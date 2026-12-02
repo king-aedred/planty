@@ -8,9 +8,13 @@ import { TOOL_FONT, TOOL_FONT_BOLD, TOOL_RADIUS } from './tool-theme'
 import {
   feedbackApi,
   feedbackFileUrl,
+  getTeamToken,
   type FeedbackStatus,
   type FeedbackThreadMessage,
   type FeedbackTicket,
+  hasUnread,
+  isMine,
+  markSeen,
   STATUS_LABEL,
   ticketScreen,
   ticketSubject,
@@ -30,7 +34,10 @@ function formatTime(iso: string) {
 // Was als Nächstes passiert, aus Sicht des Testers.
 function stage(t: FeedbackTicket): { label: string; tone: 'accent' | 'warning' | 'success' | 'neutral' } {
   const last = [...t.thread].reverse().find((m) => m.kind !== 'text')
+  const running = (s?: string) => s === 'läuft' || s === 'wartet'
   if (t.status === 'verworfen') return { label: 'Verworfen', tone: 'neutral' }
+  if (running(t.jobs?.implement?.status)) return { label: 'Wird gerade eingebaut …', tone: 'warning' }
+  if (running(t.jobs?.variants?.status)) return { label: 'Vorschläge werden gebaut …', tone: 'warning' }
   if (last?.kind === 'done' || t.status === 'erledigt') return { label: 'Eingebaut', tone: 'success' }
   if (last?.kind === 'choice') return { label: 'Wird eingebaut', tone: 'warning' }
   if (last?.kind === 'variants') return { label: 'Wähl eine Variante', tone: 'accent' }
@@ -38,9 +45,19 @@ function stage(t: FeedbackTicket): { label: string; tone: 'accent' | 'warning' |
   return { label: STATUS_LABEL[t.status as FeedbackStatus], tone: 'accent' }
 }
 
+// Einmalig die Dreh-Animation für den Fortschrittskreis anlegen.
+function ensureKeyframes() {
+  if (typeof document === 'undefined' || document.getElementById('cgfb-keyframes')) return
+  const style = document.createElement('style')
+  style.id = 'cgfb-keyframes'
+  style.textContent = '@keyframes cgfb-spin { to { transform: rotate(360deg) } }'
+  document.head.appendChild(style)
+}
+
 export function FeedbackBrowser({ palette: p, author, onAuthorChange, onClose }: { palette: Palette; author: string; onAuthorChange: (name: string) => void; onClose: () => void }) {
   const [tickets, setTickets] = useState<FeedbackTicket[] | null>(null)
   const [error, setError] = useState('')
+  useEffect(ensureKeyframes, [])
   const [openId, setOpenId] = useState<string | null>(null)
   const [mine, setMine] = useState(false)
   const s = useMemo(() => styles(p), [p])
@@ -56,9 +73,15 @@ export function FeedbackBrowser({ palette: p, author, onAuthorChange, onClose }:
 
   useEffect(() => {
     void load()
-    const timer = setInterval(() => void load(), 15000)
-    return () => clearInterval(timer)
+    return undefined
   }, [load])
+
+  // Solange Claude an einem Ticket arbeitet, öfter nachladen.
+  const working = tickets?.some((t) => ['läuft', 'wartet'].includes(t.jobs?.variants?.status ?? '') || ['läuft', 'wartet'].includes(t.jobs?.implement?.status ?? '')) ?? false
+  useEffect(() => {
+    const timer = setInterval(() => void load(), working ? 4000 : 15000)
+    return () => clearInterval(timer)
+  }, [load, working])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -71,8 +94,12 @@ export function FeedbackBrowser({ palette: p, author, onAuthorChange, onClose }:
   }, [openId, onClose])
 
   const name = author.trim()
-  const visible = (tickets ?? []).filter((t) => !mine || (name && t.author === name))
+  const visible = (tickets ?? []).filter((t) => !mine || isMine(t, name))
   const open = tickets?.find((t) => t.id === openId)
+  // Geöffnetes Ticket gilt als gelesen (auch wenn währenddessen eine Antwort kommt).
+  useEffect(() => {
+    if (open) markSeen(open)
+  }, [open])
 
   const replace = (next: FeedbackTicket) => setTickets((prev) => prev?.map((t) => (t.id === next.id ? next : t)) ?? prev)
 
@@ -88,6 +115,19 @@ export function FeedbackBrowser({ palette: p, author, onAuthorChange, onClose }:
           <div style={s.eyebrow}>Feedback</div>
           <div style={s.title}>{open ? ticketSubject(open) : 'Alle Rückmeldungen'}</div>
         </div>
+        {getTeamToken() && !open ? (
+          <button
+            type="button"
+            style={s.closeButton}
+            onClick={() => {
+              const target = window.top ?? window
+              target.location.href = '/preview/feedback'
+            }}
+            title="Team-Inbox mit Analyse und Aufträgen"
+          >
+            Inbox
+          </button>
+        ) : null}
         <button type="button" style={s.closeButton} onClick={onClose}>
           Schließen
         </button>
@@ -105,15 +145,16 @@ export function FeedbackBrowser({ palette: p, author, onAuthorChange, onClose }:
               <button type="button" style={!mine ? s.chipActive : s.chip} onClick={() => setMine(false)}>
                 Alle ({tickets?.length ?? 0})
               </button>
-              <button type="button" style={mine ? s.chipActive : s.chip} onClick={() => setMine(true)} disabled={!name} title={name ? undefined : 'Erst einen Namen beim Feedback angeben'}>
+              <button type="button" style={mine ? s.chipActive : s.chip} onClick={() => setMine(true)}>
                 Meine
               </button>
             </div>
             {tickets && !visible.length ? <div style={s.muted}>{mine ? 'Du hast noch nichts geschickt.' : 'Noch kein Feedback. Sei die erste Person!'}</div> : null}
             {visible.map((t) => {
               const st = stage(t)
+              const unread = hasUnread(t)
               return (
-                <button key={t.id} type="button" style={s.row} onClick={() => setOpenId(t.id)}>
+                <button key={t.id} type="button" style={{ ...s.row, ...(unread ? { borderColor: p.accent, boxShadow: `inset 3px 0 0 ${p.accent}` } : null) }} onClick={() => setOpenId(t.id)}>
                   <img src={feedbackApi.imageUrl(t.id, t.hasAnnotated ? 'annotated' : 'shot')} alt="" style={s.thumb} />
                   <div style={s.rowText}>
                     <div style={s.rowTitle}>{ticketSubject(t)}</div>
@@ -121,7 +162,10 @@ export function FeedbackBrowser({ palette: p, author, onAuthorChange, onClose }:
                       {t.author} · {formatTime(t.createdAt)}
                     </div>
                     <div style={s.rowMeta}>{ticketScreen(t)}</div>
-                    <span style={{ ...s.pill, ...toneStyle(p, st.tone) }}>{st.label}</span>
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      {unread ? <span style={{ ...s.pill, background: p.accent, color: p.textOnAccent }}>Neue Antwort</span> : null}
+                      <span style={{ ...s.pill, ...toneStyle(p, st.tone) }}>{st.label}</span>
+                    </div>
                   </div>
                   {t.thread.length ? <span style={s.count}>{t.thread.length}</span> : null}
                 </button>
@@ -192,6 +236,17 @@ function TicketView({
         <ThreadItem key={m.id} m={m} ticketId={t.id} s={s} p={p} selectable={m === lastVariants && !alreadyChosen} choice={choice} onChoose={setChoice} variantsOf={lastVariants} />
       ))}
 
+      {stage(t).label.endsWith('…') ? (
+        <div style={{ ...s.teamBlock, flexDirection: 'row', alignItems: 'center' }}>
+          <span style={s.spinner} />
+          <span style={s.bubbleText}>
+            {t.jobs?.implement?.status === 'läuft' || t.jobs?.implement?.status === 'wartet'
+              ? 'Deine Auswahl wird gerade in die App eingebaut. Das dauert ein paar Minuten, du bekommst hier Bescheid.'
+              : 'Claude baut gerade drei Vorschläge für dich. Das dauert meist 2 bis 3 Minuten, die Antwort erscheint hier.'}
+          </span>
+        </div>
+      ) : null}
+
       <div style={s.replyBox}>
         {choice && lastVariants ? (
           <div style={s.rowMeta}>Ausgewählt: {lastVariants.variants?.find((v) => v.id === choice)?.label}</div>
@@ -244,7 +299,7 @@ function ThreadItem({
             )
           })}
         </div>
-        {selectable ? <div style={s.rowMeta}>Tipp eine Variante an und sende deine Auswahl.</div> : null}
+        {selectable ? <div style={s.rowMeta}>Tipp eine Variante an und sende deine Auswahl, gern mit Kommentar. Gefällt dir keine? Schreib nur einen Kommentar, dann kommen neue Vorschläge.</div> : null}
       </div>
     )
   }
@@ -329,6 +384,7 @@ function styles(p: Palette) {
     replyBox: { display: 'flex', flexDirection: 'column', gap: 8, paddingTop: 8, borderTop: `1px solid ${p.border}`, marginTop: 4 } as CSSProperties,
     textarea: { fontFamily: FONT, fontSize: 14, color: p.textPrimary, background: p.surface, border: `1px solid ${p.borderStrong}`, borderRadius: 10, padding: '8px 10px', resize: 'vertical', outlineColor: p.accent } as CSSProperties,
     input: { fontFamily: FONT, fontSize: 14, color: p.textPrimary, background: p.surface, border: `1px solid ${p.borderStrong}`, borderRadius: 10, padding: '8px 10px', outlineColor: p.accent } as CSSProperties,
+    spinner: { width: 16, height: 16, borderRadius: 8, border: `2px solid ${p.border}`, borderTopColor: p.accent, animation: 'cgfb-spin 0.8s linear infinite', flexShrink: 0 } as CSSProperties,
     primary: { ...button, height: 44, borderRadius: TOOL_RADIUS, background: p.accent, color: p.textOnAccent, fontFamily: FONT_BOLD, fontWeight: 700, fontSize: 14 } as CSSProperties,
   }
 }

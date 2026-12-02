@@ -16,7 +16,7 @@ import { useColorScheme } from 'react-native'
 import { type Palette, usePalette } from '@/theme/use-palette'
 import { FeedbackBrowser } from './feedback-browser'
 import { TOOL, TOOL_FONT, TOOL_FONT_BOLD, TOOL_PINK, TOOL_RADIUS } from './tool-theme'
-import { feedbackApi, getTeamToken, type FeedbackElementInfo, type FeedbackMarker, type MarkerKind } from './feedback-api'
+import { feedbackApi, getTeamToken, hasUnread, isMine, rememberMine, type FeedbackElementInfo, type FeedbackMarker, type MarkerKind } from './feedback-api'
 
 type Tool = MarkerKind
 type Phase = 'idle' | 'capturing' | 'annotate' | 'saving' | 'done' | 'error'
@@ -219,6 +219,7 @@ export function FeedbackOverlay() {
   const [comment, setComment] = useState('')
   const [subject, setSubject] = useState('')
   const [browserOpen, setBrowserOpen] = useState(false)
+  const [unreadCount, setUnreadCount] = useState(0)
   const [author, setAuthor] = useState('')
   const [analyze, setAnalyze] = useState(false)
   const [message, setMessage] = useState('')
@@ -248,6 +249,26 @@ export function FeedbackOverlay() {
       el.remove()
     }
   }, [])
+
+  // Neue Antworten auf eigene Tickets: Zahl am Listen-Knopf (alle 20 s geprüft).
+  useEffect(() => {
+    if (hidden || browserOpen) return
+    let alive = true
+    const check = async () => {
+      try {
+        const list = await feedbackApi.list()
+        if (alive) setUnreadCount(list.filter((t) => isMine(t, author) && hasUnread(t)).length)
+      } catch {
+        // Server gerade nicht erreichbar
+      }
+    }
+    void check()
+    const timer = setInterval(check, 20000)
+    return () => {
+      alive = false
+      clearInterval(timer)
+    }
+  }, [hidden, browserOpen, author])
 
   const reset = useCallback(() => {
     setPhase('idle')
@@ -287,16 +308,8 @@ export function FeedbackOverlay() {
     setHover({ el, rect: toRect(el.getBoundingClientRect()), label: componentChain(el, 1)[0] ?? el.tagName.toLowerCase() })
   }, [hoverDepth, tool])
 
-  // Team (mit Schlüssel): direkt in die Feedback-Inbox, auch aus dem Handyrahmen heraus.
-  // Tester: Liste aller Rückmeldungen mit Verlauf und Variantenwahl im Overlay.
-  const openList = useCallback(() => {
-    if (getTeamToken()) {
-      const target = window.top ?? window
-      target.location.href = '/preview/feedback'
-      return
-    }
-    setBrowserOpen(true)
-  }, [])
+  // Liste aller Rückmeldungen mit Verlauf und Variantenwahl (für alle; das Team hat dort einen Link zur Inbox).
+  const openList = useCallback(() => setBrowserOpen(true), [])
 
   const start = useCallback(async () => {
     setPhase('capturing')
@@ -425,7 +438,7 @@ export function FeedbackOverlay() {
       }
       const annotated = markers.length ? await composeAnnotated(snapshot, markers, palette) : undefined
       const hint = snapshot.screenHint.length ? `Screen: ${snapshot.screenHint.join(' › ')}` : ''
-      await feedbackApi.create({
+      const created = await feedbackApi.create({
         screenshot: snapshot.image,
         annotated,
         author: name,
@@ -439,6 +452,7 @@ export function FeedbackOverlay() {
         markers,
         analyze,
       })
+      rememberMine(created.id)
       setPhase('done')
       setTimeout(reset, 2200)
     } catch (e) {
@@ -464,8 +478,9 @@ export function FeedbackOverlay() {
             </div>
           )}
           <div style={s.fabRow}>
-            <button type="button" style={s.fabSecondary} onClick={openList} aria-label="Alle Rückmeldungen ansehen" title={getTeamToken() ? 'Feedback-Inbox öffnen' : 'Alle Rückmeldungen'}>
+            <button type="button" style={s.fabSecondary} onClick={openList} aria-label="Alle Rückmeldungen ansehen" title="Alle Rückmeldungen">
               <Icon name="list" color={FEEDBACK_PINK} />
+              {unreadCount ? <span style={s.unreadDot}>{unreadCount}</span> : null}
             </button>
             <button type="button" style={s.fab} onClick={start} disabled={phase === 'capturing'} aria-label="Feedback geben" title="Feedback zu diesem Screen geben">
               <Icon name="chat" color={FEEDBACK_ON_PINK} />
@@ -719,7 +734,8 @@ function styles(p: Palette, wide: boolean, panelOpen: boolean) {
   const panelW = 340
   return {
     fabRow: { display: 'flex', gap: 8, alignItems: 'center' } as CSSProperties,
-    fabSecondary: { ...button, width: 40, height: 40, borderRadius: TOOL_RADIUS, padding: 0, background: p.surfaceElevated, boxShadow: `0 6px 20px ${p.overlay}, 0 0 0 2px ${FEEDBACK_PINK}` } as CSSProperties,
+    unreadDot: { position: 'absolute', top: -4, right: -4, minWidth: 18, height: 18, borderRadius: 9, padding: '0 5px', background: FEEDBACK_PINK, color: FEEDBACK_ON_PINK, fontSize: 11, fontWeight: 700, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', boxSizing: 'border-box', boxShadow: `0 0 0 2px ${FEEDBACK_ON_PINK}` } as CSSProperties,
+    fabSecondary: { ...button, position: 'relative', width: 40, height: 40, borderRadius: TOOL_RADIUS, padding: 0, background: p.surfaceElevated, boxShadow: `0 6px 20px ${p.overlay}, 0 0 0 2px ${FEEDBACK_PINK}` } as CSSProperties,
     fabWrap: { position: 'fixed', right: 16, bottom: 104, zIndex: 2147483000, display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 8, fontFamily: FONT } as CSSProperties,
     fab: { ...button, height: 40, padding: '0 14px 0 12px', borderRadius: TOOL_RADIUS, background: FEEDBACK_PINK, color: FEEDBACK_ON_PINK, fontFamily: FONT_BOLD, fontWeight: 700, boxShadow: `0 6px 20px ${p.overlay}, 0 0 0 2px ${FEEDBACK_ON_PINK}` } as CSSProperties,
     toastSuccess: { display: 'flex', alignItems: 'center', gap: 8, padding: '10px 14px', borderRadius: TOOL_RADIUS, background: p.surfaceElevated, color: p.textPrimary, border: `1px solid ${p.border}`, fontSize: 14, boxShadow: `0 6px 20px ${p.overlay}` } as CSSProperties,

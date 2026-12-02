@@ -155,6 +155,56 @@ export function ticketScreen(t: Pick<FeedbackTicket, 'title' | 'route'>) {
   return t.title?.replace(/^Screen: /, '').split(' › ')[0].replace(/\(.*\)$/, '') || t.route
 }
 
+// --- Pro Browser: eigene Tickets und gelesene Antworten (nur Komfort, kein Login) ---
+const MINE_KEY = 'callgreen-feedback-mine'
+const SEEN_KEY = 'callgreen-feedback-seen'
+
+function readJson<T>(key: string, fallback: T): T {
+  try {
+    const raw = typeof window === 'undefined' ? null : window.localStorage.getItem(key)
+    return raw ? (JSON.parse(raw) as T) : fallback
+  } catch {
+    return fallback
+  }
+}
+
+function writeJson(key: string, value: unknown) {
+  try {
+    window.localStorage.setItem(key, JSON.stringify(value))
+  } catch {
+    // Speicher gesperrt
+  }
+}
+
+export function rememberMine(id: string) {
+  const ids = readJson<string[]>(MINE_KEY, [])
+  if (!ids.includes(id)) writeJson(MINE_KEY, [...ids, id].slice(-200))
+}
+
+export function isMine(t: Pick<FeedbackTicket, 'id' | 'author'>, author: string) {
+  return readJson<string[]>(MINE_KEY, []).includes(t.id) || (!!author.trim() && t.author === author.trim())
+}
+
+// Zeitpunkt der neuesten Team-Antwort.
+export function lastTeamAt(t: FeedbackTicket) {
+  return [...t.thread].reverse().find((m) => m.from === 'team')?.at
+}
+
+export function hasUnread(t: FeedbackTicket) {
+  const last = lastTeamAt(t)
+  if (!last) return false
+  const seen = readJson<Record<string, string>>(SEEN_KEY, {})[t.id]
+  return !seen || seen < last
+}
+
+export function markSeen(t: FeedbackTicket) {
+  const last = lastTeamAt(t)
+  if (!last) return
+  const seen = readJson<Record<string, string>>(SEEN_KEY, {})
+  if (seen[t.id] === last) return
+  writeJson(SEEN_KEY, { ...seen, [t.id]: last })
+}
+
 export const STATUS_LABEL: Record<FeedbackStatus, string> = {
   neu: 'Neu',
   in_arbeit: 'In Arbeit',

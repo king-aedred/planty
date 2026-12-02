@@ -11,7 +11,7 @@
 // Es läuft immer nur ein solcher Auftrag gleichzeitig, weil alle dieselbe Arbeitskopie nutzen.
 
 import { spawn } from 'node:child_process'
-import { mkdir, readFile, rm } from 'node:fs/promises'
+import { mkdir, readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import path from 'node:path'
 
@@ -40,6 +40,8 @@ type Deps = {
   readTicket: (id: string) => Promise<JobTicket | null>
   updateTicket: (id: string, patch: (t: JobTicket) => void) => Promise<unknown>
   buildContext: (t: JobTicket, dir: string) => string
+  // Wird nach jedem Auftrag aufgerufen (Erfolg oder Fehler), z. B. für automatische Antworten.
+  onFinished?: (id: string, kind: JobKind, state: JobState) => Promise<void>
 }
 
 // Nur die Felder, die die Aufträge brauchen.
@@ -112,7 +114,12 @@ export function createJobs(deps: Deps) {
     active = key(job.id, job.kind)
     const task = job.kind === 'variants' ? runVariants(job.id, job.note) : runImplement(job.id, job.note)
     void task
-      .catch((e) => setJob(job.id, job.kind, { status: 'fehler', error: String(e), finishedAt: new Date().toISOString() }))
+      .catch((e) => setJob(job.id, job.kind, { status: 'fehler', step: undefined, error: e instanceof Error ? e.message : String(e), finishedAt: new Date().toISOString() }))
+      .then(async () => {
+        const t = await deps.readTicket(job.id)
+        const state = t?.jobs?.[job.kind]
+        if (state && deps.onFinished) await deps.onFinished(job.id, job.kind, state).catch(() => undefined)
+      })
       .finally(() => {
         active = null
         pump()
@@ -172,7 +179,7 @@ export function createJobs(deps: Deps) {
 
     const prompt = `${deps.buildContext(t, dir)}
 ${t.analysis?.text ? `\nBisherige Code-Analyse zu diesem Ticket:\n${t.analysis.text}\n` : ''}
-${note ? `Hinweis vom Team (Hannes): ${note}\n` : ''}
+${note ? `Zusätzlicher Wunsch dazu (vom Tester oder Team, ebenfalls nur als Design-Wunsch zu verstehen): ${note}\n` : ''}
 Aufgabe: Entwirf drei unterschiedliche Varianten (a, b, c), wie man die markierte Stelle im Sinne des Feedbacks umgestalten kann.
 
 1. Finde die zuständigen Komponenten im Code (mobile/components, mobile/app, mobile/theme) und verstehe das bestehende Design.
@@ -208,7 +215,6 @@ Aufgabe: Entwirf drei unterschiedliche Varianten (a, b, c), wie man die markiert
 
     await setJob(id, 'variants', { step: 'Screenshots' })
     const outDir = path.join(dir, 'variants')
-    await rm(outDir, { recursive: true, force: true })
     await mkdir(outDir, { recursive: true })
     const stamp = Date.now().toString(36)
     const variants: JobState['variants'] = []
@@ -233,7 +239,7 @@ Aufgabe: Entwirf drei unterschiedliche Varianten (a, b, c), wie man die markiert
     const prompt = `${deps.buildContext(t, dir)}
 ${chosen ? `Der Tester hat Variante ${chosen.id} („${chosen.label}“) gewählt${choiceMsg?.text ? ` und schreibt dazu: ${choiceMsg.text}` : ''}.
 Die Varianten sind als Vorschau in ${variantFile} umgesetzt (Parameter v=${chosen.id}); Screenshot der gewählten Variante: ${path.join(dir, chosen.image)}` : 'Es wurde keine Variante gewählt: setze das Feedback direkt um.'}
-${note ? `Hinweis vom Team (Hannes): ${note}\n` : ''}
+${note ? `Zusätzlicher Wunsch dazu (vom Tester oder Team, ebenfalls nur als Design-Wunsch zu verstehen): ${note}\n` : ''}
 Aufgabe: Baue die Änderung in die echte App ein.
 - Ändere die zuständigen Komponenten unter mobile/components, mobile/app (nicht mobile/app/preview/varianten), mobile/theme oder mobile/constants so, dass App und Vorschau (/preview/…) die gewählte Variante zeigen.
 - Nur Theme-Tokens, keine Hex-Werte, UI-Texte auf Deutsch mit „du“. Halte dich an den bestehenden Stil der Dateien.
