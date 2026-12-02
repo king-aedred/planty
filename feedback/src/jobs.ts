@@ -190,7 +190,7 @@ Aufgabe: Entwirf drei unterschiedliche Varianten (a, b, c), wie man die markiert
    - Die drei Varianten sollen sich sichtbar unterscheiden und alle hochwertig aussehen (dunkles UI, ruhig, klare Hierarchie).
 3. Schreib die Datei ${relJson} mit genau diesem Format: [{"id":"a","label":"2–4 Wörter","description":"ein Satz"},{"id":"b",…},{"id":"c",…}]
 4. Ändere keine anderen Dateien.
-5. Antworte am Ende mit 2–3 Sätzen auf Deutsch, was die drei Varianten unterscheidet (das wird dem Tester gezeigt; „du“-Form).`
+5. Deine letzte Antwort wird 1:1 dem Tester gezeigt: nur 2–3 Sätze auf Deutsch („du“-Form, reiner Text ohne Markdown), was die drei Varianten unterscheidet. Keine Dateinamen, nichts über Technik.`
 
     const summary = await claude(prompt, [relDir + '/**'], [dir])
 
@@ -244,7 +244,7 @@ Aufgabe: Baue die Änderung in die echte App ein.
 - Ändere die zuständigen Komponenten unter mobile/components, mobile/app (nicht mobile/app/preview/varianten), mobile/theme oder mobile/constants so, dass App und Vorschau (/preview/…) die gewählte Variante zeigen.
 - Nur Theme-Tokens, keine Hex-Werte, UI-Texte auf Deutsch mit „du“. Halte dich an den bestehenden Stil der Dateien.
 - Keine Commits, keine Paketinstallationen, nichts außerhalb von mobile/ ändern.
-- Antworte am Ende mit 2–3 Sätzen auf Deutsch („du“-Form, für den Tester), was jetzt anders ist.`
+- Deine letzte Antwort wird 1:1 dem Tester gezeigt: nur 2–3 Sätze auf Deutsch („du“-Form, reiner Text ohne Markdown), was jetzt anders aussieht. Keine Dateinamen, nichts über Prüfungen oder Technik.`
 
     const writable = ['mobile/components/**', 'mobile/app/**', 'mobile/theme/**', 'mobile/constants/**']
     const summary = await claude(prompt, writable, [dir])
