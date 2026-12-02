@@ -72,6 +72,19 @@ type Analysis = {
   finishedAt?: string
 }
 
+// Verlauf eines Tickets: Rückfragen, Varianten-Vorschläge, Auswahl des Testers, „eingebaut“.
+type ThreadMessage = {
+  id: string
+  at: string
+  from: 'tester' | 'team'
+  author: string
+  kind: 'text' | 'variants' | 'choice' | 'done'
+  text?: string
+  variants?: { id: string; label: string; image: string }[]
+  choice?: string
+  image?: string
+}
+
 type Ticket = {
   id: string
   createdAt: string
@@ -82,12 +95,15 @@ type Ticket = {
   route: string
   url: string
   title?: string
+  // Vom Tester vergebener Titel (optional)
+  subject?: string
   viewport: { w: number; h: number; dpr: number }
   scheme?: string
   userAgent?: string
   markers: Marker[]
   hasAnnotated: boolean
   analysis?: Analysis
+  thread: ThreadMessage[]
 }
 
 // ---------- Hilfsfunktionen ----------
@@ -109,7 +125,9 @@ function ticketDir(id: string) {
 async function readTicket(id: string): Promise<Ticket | null> {
   try {
     const raw = await readFile(path.join(ticketDir(id), 'ticket.json'), 'utf8')
-    return JSON.parse(raw) as Ticket
+    const t = JSON.parse(raw) as Ticket
+    t.thread ??= []
+    return t
   } catch {
     return null
   }
@@ -348,6 +366,8 @@ api.post('/tickets', async (c) => {
     userAgent: str(c.req.header('user-agent'), 300) || undefined,
     markers: sanitizeMarkers(body.markers),
     hasAnnotated: !!annotated,
+    subject: str(body.subject, 120).trim() || undefined,
+    thread: [],
   }
 
   const dir = ticketDir(ticket.id)
@@ -391,6 +411,20 @@ api.get('/tickets/:id/:file{(shot|annotated)\\.png}', async (c) => {
   }
 })
 
+// Weitere Bilder im Ticketordner (Varianten, „eingebaut“-Screenshot). Nur einfache PNG-Namen.
+const FILE_RE = /^(variants\/)?[a-z0-9][a-z0-9-]{0,60}\.png$/
+api.get('/tickets/:id/files/*', async (c) => {
+  const id = c.req.param('id')
+  const rel = decodeURIComponent(c.req.path.split('/files/')[1] ?? '')
+  if (!ID_RE.test(id) || !FILE_RE.test(rel)) return c.notFound()
+  try {
+    const buf = await readFile(path.join(ticketDir(id), rel))
+    return c.body(new Uint8Array(buf), 200, { 'content-type': 'image/png', 'cache-control': 'private, max-age=300' })
+  } catch {
+    return c.notFound()
+  }
+})
+
 api.patch('/tickets/:id', async (c) => {
   const id = c.req.param('id')
   if (!ID_RE.test(id)) return c.json({ error: 'Nicht gefunden' }, 404)
@@ -406,6 +440,44 @@ api.patch('/tickets/:id', async (c) => {
     if (status) t.status = status
   })
   return t ? c.json(t) : c.json({ error: 'Nicht gefunden' }, 404)
+})
+
+// Antwort des Testers im Verlauf: Text und/oder Auswahl einer vorgeschlagenen Variante.
+api.post('/tickets/:id/messages', async (c) => {
+  const id = c.req.param('id')
+  if (!ID_RE.test(id)) return c.json({ error: 'Nicht gefunden' }, 404)
+  let body: Record<string, unknown>
+  try {
+    body = await c.req.json()
+  } catch {
+    return c.json({ error: 'Kein gültiges JSON' }, 400)
+  }
+  const text = str(body.text, 4000).trim()
+  const choice = str(body.choice, 40)
+  const author = str(body.author, 80).trim() || 'Unbekannt'
+  if (!text && !choice) return c.json({ error: 'Leere Nachricht' }, 400)
+  let invalid = false
+  const t = await updateTicket(id, (t) => {
+    if (choice) {
+      const offered = [...t.thread].reverse().find((m) => m.kind === 'variants')
+      if (!offered?.variants?.some((v) => v.id === choice)) {
+        invalid = true
+        return
+      }
+    }
+    t.thread.push({
+      id: randomBytes(4).toString('hex'),
+      at: new Date().toISOString(),
+      from: 'tester',
+      author,
+      kind: choice ? 'choice' : 'text',
+      text: text || undefined,
+      choice: choice || undefined,
+    })
+  })
+  if (!t) return c.json({ error: 'Nicht gefunden' }, 404)
+  if (invalid) return c.json({ error: 'Unbekannte Variante' }, 400)
+  return c.json(t, 201)
 })
 
 api.post('/tickets/:id/analyze', async (c) => {
@@ -434,7 +506,7 @@ app.use('*', async (c, next) => {
     // Ohne Origin = kein Browser (z. B. curl im Tailnet); Browser senden ihn bei POST/PATCH immer.
     if (origin && !ALLOWED_ORIGINS.has(origin)) return c.json({ error: 'Ursprung nicht erlaubt' }, 403)
     const type = c.req.header('content-type') ?? ''
-    if (method === 'PATCH' || c.req.path.endsWith('/tickets')) {
+    if (method === 'PATCH' || c.req.path.endsWith('/tickets') || c.req.path.endsWith('/messages')) {
       if (!type.toLowerCase().startsWith('application/json')) return c.json({ error: 'Nur application/json' }, 415)
     }
   }

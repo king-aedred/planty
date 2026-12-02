@@ -30,6 +30,18 @@ export type FeedbackAnalysis = {
   finishedAt?: string
 }
 
+export type FeedbackThreadMessage = {
+  id: string
+  at: string
+  from: 'tester' | 'team'
+  author: string
+  kind: 'text' | 'variants' | 'choice' | 'done'
+  text?: string
+  variants?: { id: string; label: string; image: string }[]
+  choice?: string
+  image?: string
+}
+
 export type FeedbackTicket = {
   id: string
   createdAt: string
@@ -40,11 +52,13 @@ export type FeedbackTicket = {
   route: string
   url: string
   title?: string
+  subject?: string
   viewport: { w: number; h: number; dpr: number }
   scheme?: string
   markers: FeedbackMarker[]
   hasAnnotated: boolean
   analysis?: FeedbackAnalysis
+  thread: FeedbackThreadMessage[]
 }
 
 // Über `tailscale serve` (https) liegt der Server unter /fb-api am selben Ursprung.
@@ -81,8 +95,25 @@ export const feedbackApi = {
     request<{ id: string }>('/tickets', { method: 'POST', body: JSON.stringify(payload) }),
   setStatus: (id: string, status: FeedbackStatus) =>
     request<FeedbackTicket>(`/tickets/${id}`, { method: 'PATCH', body: JSON.stringify({ status }) }),
+  reply: (id: string, payload: { author: string; text?: string; choice?: string }) =>
+    request<FeedbackTicket>(`/tickets/${id}/messages`, { method: 'POST', body: JSON.stringify(payload) }),
   analyze: (id: string) => request<{ ok: boolean }>(`/tickets/${id}/analyze`, { method: 'POST' }),
   imageUrl: (id: string, kind: 'shot' | 'annotated') => `${feedbackApiBase()}/tickets/${id}/${kind}.png`,
+}
+
+// Bild aus dem Ticketordner (z. B. Varianten-Screenshots), Pfad relativ zum Ticket.
+export function feedbackFileUrl(id: string, file: string) {
+  return `${feedbackApiBase()}/tickets/${id}/files/${file.split('/').map(encodeURIComponent).join('/')}`
+}
+
+// Anzeigename eines Tickets: Titel des Testers, sonst „Ohne Titel“.
+export function ticketSubject(t: Pick<FeedbackTicket, 'subject'>) {
+  return t.subject?.trim() || 'Ohne Titel'
+}
+
+// Screen, auf dem das Feedback entstand („Screen: A › B“ → „A“, ohne Dateizusatz).
+export function ticketScreen(t: Pick<FeedbackTicket, 'title' | 'route'>) {
+  return t.title?.replace(/^Screen: /, '').split(' › ')[0].replace(/\(.*\)$/, '') || t.route
 }
 
 export const STATUS_LABEL: Record<FeedbackStatus, string> = {

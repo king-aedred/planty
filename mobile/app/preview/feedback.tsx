@@ -1,4 +1,4 @@
-import { feedbackApi, type FeedbackStatus, type FeedbackTicket, STATUS_LABEL } from '@/components/feedback/feedback-api'
+import { feedbackApi, type FeedbackStatus, type FeedbackTicket, STATUS_LABEL, ticketScreen, ticketSubject } from '@/components/feedback/feedback-api'
 import { HeaderIconButton } from '@/components/screens/detail-header'
 import { Badge, type BadgeTone } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -44,10 +44,8 @@ function isAppPath(route: string) {
 // Festbreitenschrift für Code und Tabellen in der Analyse.
 const MONO = Platform.select({ web: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace', ios: 'Menlo', default: 'monospace' })
 
-function ticketTitle(t: FeedbackTicket) {
-  // Titel = innerste Screen-Komponente („Screen: A › B“ → „A“), sonst die Route.
-  return t.title?.replace(/^Screen: /, '').split(' › ')[0].replace(/\(.*\)$/, '') || t.route
-}
+// Titel des Testers, sonst „Ohne Titel“; der Screen steht darunter.
+const ticketTitle = ticketSubject
 
 export default function FeedbackInbox() {
   const params = useLocalSearchParams<{ id?: string }>()
@@ -187,7 +185,7 @@ function TicketRow({ ticket: t, active, onPress }: { ticket: FeedbackTicket; act
           <Badge tone={STATUS_TONE[t.status]} label={STATUS_LABEL[t.status]} />
         </XStack>
         <Text fontFamily="$body" fontSize={12} color="$textSecondary" numberOfLines={1}>
-          {t.author} · {formatTime(t.createdAt)}
+          {t.author} · {formatTime(t.createdAt)} · {ticketScreen(t)}
         </Text>
         <Text fontFamily="$body" fontSize={13} color="$textPrimary" numberOfLines={2}>
           {t.comment || t.markers.find((m) => m.note)?.note || 'Ohne Text'}
@@ -283,7 +281,7 @@ function TicketDetail({ ticket: t, onBack, onChange, wide }: { ticket: FeedbackT
             {ticketTitle(t)}
           </Text>
           <Text fontFamily="$body" fontSize={13} color="$textSecondary">
-            {t.author} · {formatTime(t.createdAt)} · {t.viewport.w}×{t.viewport.h} · {t.scheme === 'light' ? 'Hell' : 'Dunkel'}
+            {t.author} · {formatTime(t.createdAt)} · {ticketScreen(t)} · {t.viewport.w}×{t.viewport.h} · {t.scheme === 'light' ? 'Hell' : 'Dunkel'}
           </Text>
         </YStack>
       </XStack>
@@ -359,6 +357,34 @@ function TicketDetail({ ticket: t, onBack, onChange, wide }: { ticket: FeedbackT
                   )}
                 </YStack>
               </XStack>
+            </Card>
+          ))}
+        </YStack>
+      ) : null}
+
+      {t.thread?.length ? (
+        <YStack gap="$8">
+          <SectionLabel>Verlauf</SectionLabel>
+          {t.thread.map((m) => (
+            <Card key={m.id}>
+              <Text fontFamily="$body" fontSize={12} color="$textSecondary">
+                {m.author} · {formatTime(m.at)} · {m.kind === 'variants' ? 'Varianten' : m.kind === 'choice' ? 'Auswahl' : m.kind === 'done' ? 'Eingebaut' : 'Nachricht'}
+              </Text>
+              {m.kind === 'choice' ? (
+                <Text fontFamily="$body" fontWeight="700" fontSize={15} color="$accentText">
+                  Gewählt: {[...t.thread].reverse().find((x) => x.kind === 'variants')?.variants?.find((v) => v.id === m.choice)?.label ?? m.choice}
+                </Text>
+              ) : null}
+              {m.text ? (
+                <Text fontFamily="$body" fontSize={15} lineHeight="$5" color="$textPrimary">
+                  {m.text}
+                </Text>
+              ) : null}
+              {m.variants?.length ? (
+                <Text fontFamily="$body" fontSize={13} color="$textSecondary">
+                  {m.variants.map((v) => v.label).join(' · ')}
+                </Text>
+              ) : null}
             </Card>
           ))}
         </YStack>

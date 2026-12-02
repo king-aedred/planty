@@ -14,6 +14,7 @@ import { type CSSProperties, type PointerEvent as ReactPointerEvent, useCallback
 import { createPortal } from 'react-dom'
 import { useColorScheme } from 'react-native'
 import { type Palette, usePalette } from '@/theme/use-palette'
+import { FeedbackBrowser } from './feedback-browser'
 import { feedbackApi, type FeedbackElementInfo, type FeedbackMarker, type MarkerKind } from './feedback-api'
 
 type Tool = MarkerKind
@@ -212,6 +213,8 @@ export function FeedbackOverlay() {
   const [hoverDepth, setHoverDepth] = useState(0)
   const [draft, setDraft] = useState<{ kind: 'pen' | 'circle'; points: [number, number][] } | null>(null)
   const [comment, setComment] = useState('')
+  const [subject, setSubject] = useState('')
+  const [browserOpen, setBrowserOpen] = useState(false)
   const [author, setAuthor] = useState('')
   const [analyze, setAnalyze] = useState(false)
   const [message, setMessage] = useState('')
@@ -249,6 +252,7 @@ export function FeedbackOverlay() {
     setHover(null)
     setDraft(null)
     setComment('')
+    setSubject('')
     setMessage('')
     setTool('element')
     setPanelOpen(true)
@@ -411,6 +415,7 @@ export function FeedbackOverlay() {
         annotated,
         author: name,
         comment: comment.trim(),
+        subject: subject.trim(),
         route: snapshot.route,
         url: snapshot.url,
         title: hint || snapshot.title,
@@ -443,10 +448,15 @@ export function FeedbackOverlay() {
               </button>
             </div>
           )}
-          <button type="button" style={s.fab} onClick={start} disabled={phase === 'capturing'} aria-label="Feedback geben" title="Feedback zu diesem Screen geben">
-            <Icon name="chat" color={FEEDBACK_ON_PINK} />
-            <span>{phase === 'capturing' ? 'Einfrieren …' : 'Feedback'}</span>
-          </button>
+          <div style={s.fabRow}>
+            <button type="button" style={s.fabSecondary} onClick={() => setBrowserOpen(true)} aria-label="Alle Rückmeldungen ansehen" title="Alle Rückmeldungen">
+              <Icon name="list" color={FEEDBACK_PINK} />
+            </button>
+            <button type="button" style={s.fab} onClick={start} disabled={phase === 'capturing'} aria-label="Feedback geben" title="Feedback zu diesem Screen geben">
+              <Icon name="chat" color={FEEDBACK_ON_PINK} />
+              <span>{phase === 'capturing' ? 'Einfrieren …' : 'Feedback'}</span>
+            </button>
+          </div>
         </div>
       )}
 
@@ -580,6 +590,10 @@ export function FeedbackOverlay() {
                 ))}
 
                 <label style={s.label}>
+                  Titel (optional)
+                  <input style={s.input} value={subject} maxLength={120} placeholder="z. B. Sonnen-Icon statt „Licht“" onChange={(e) => setSubject(e.target.value)} />
+                </label>
+                <label style={s.label}>
                   Allgemeiner Kommentar
                   <textarea style={s.textarea} rows={3} placeholder="Gesamteindruck, Ideen, …" value={comment} onChange={(e) => setComment(e.target.value)} />
                 </label>
@@ -605,6 +619,22 @@ export function FeedbackOverlay() {
             </div>
           )}
         </div>
+      )}
+
+      {browserOpen && (
+        <FeedbackBrowser
+          palette={palette}
+          author={author}
+          onAuthorChange={(name) => {
+            setAuthor(name)
+            try {
+              window.localStorage.setItem(AUTHOR_KEY, name.trim())
+            } catch {
+              // egal
+            }
+          }}
+          onClose={() => setBrowserOpen(false)}
+        />
       )}
 
       {phase === 'done' && (
@@ -671,6 +701,8 @@ function styles(p: Palette, wide: boolean, panelOpen: boolean) {
   }
   const panelW = 340
   return {
+    fabRow: { display: 'flex', gap: 8, alignItems: 'center' } as CSSProperties,
+    fabSecondary: { ...button, width: 40, height: 40, borderRadius: 20, padding: 0, background: p.surfaceElevated, boxShadow: `0 6px 20px ${p.overlay}, 0 0 0 2px ${FEEDBACK_PINK}` } as CSSProperties,
     fabWrap: { position: 'fixed', right: 16, bottom: 104, zIndex: 2147483000, display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 8, fontFamily: FONT } as CSSProperties,
     fab: { ...button, height: 40, padding: '0 14px 0 12px', borderRadius: 999, background: FEEDBACK_PINK, color: FEEDBACK_ON_PINK, fontFamily: FONT_BOLD, boxShadow: `0 6px 20px ${p.overlay}, 0 0 0 2px ${FEEDBACK_ON_PINK}` } as CSSProperties,
     toastSuccess: { display: 'flex', alignItems: 'center', gap: 8, padding: '10px 14px', borderRadius: 14, background: p.surfaceElevated, color: p.textPrimary, border: `1px solid ${p.border}`, fontSize: 14, boxShadow: `0 6px 20px ${p.overlay}` } as CSSProperties,
