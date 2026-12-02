@@ -15,6 +15,7 @@ import { createPortal } from 'react-dom'
 import { useColorScheme } from 'react-native'
 import { type Palette, usePalette } from '@/theme/use-palette'
 import { FeedbackBrowser } from './feedback-browser'
+import { TOOL, TOOL_FONT, TOOL_FONT_BOLD, TOOL_PINK, TOOL_RADIUS } from './tool-theme'
 import { feedbackApi, getTeamToken, type FeedbackElementInfo, type FeedbackMarker, type MarkerKind } from './feedback-api'
 
 type Tool = MarkerKind
@@ -32,10 +33,11 @@ type Snapshot = {
 }
 
 const AUTHOR_KEY = 'callgreen-feedback-author'
-const FONT = '"SpaceGrotesk_500Medium", "Space Grotesk", system-ui, sans-serif'
-const FONT_BOLD = '"SpaceGrotesk_700Bold", "Space Grotesk", system-ui, sans-serif'
+// Bewusst Systemschrift statt der App-Schrift (Space Grotesk): das Werkzeug soll sich klar abheben.
+const FONT = TOOL_FONT
+const FONT_BOLD = TOOL_FONT_BOLD
 // Bewusst außerhalb des App-Themes (Wunsch Hannes): knallpink, damit der Knopf nicht wie ein Teil der App wirkt.
-const FEEDBACK_PINK = '#FF1F8F'
+const FEEDBACK_PINK = TOOL_PINK
 const FEEDBACK_ON_PINK = '#FFFFFF'
 
 // ---------- React-Komponenten zu einem DOM-Element ----------
@@ -202,7 +204,9 @@ async function composeAnnotated(snapshot: Snapshot, markers: FeedbackMarker[], p
 
 export function FeedbackOverlay() {
   const pathname = usePathname()
-  const palette = usePalette()
+  // App-Farben nur für den Screenshot-Hintergrund; das Werkzeug selbst nutzt seine eigene Optik.
+  const appPalette = usePalette()
+  const palette = TOOL
   const scheme = useColorScheme() === 'light' ? 'light' : 'dark'
   const [host, setHost] = useState<HTMLElement | null>(null)
   const [phase, setPhase] = useState<Phase>('idle')
@@ -292,7 +296,7 @@ export function FeedbackOverlay() {
         width: window.innerWidth,
         height: window.innerHeight,
         scale: dpr,
-        backgroundColor: palette.background,
+        backgroundColor: appPalette.background,
         filter: (node) => !(node instanceof Element && node.hasAttribute('data-feedback-overlay')),
         timeout: 15000,
         // Gescrollte Listen (RN-ScrollViews) so abbilden, wie sie gerade zu sehen sind,
@@ -318,7 +322,7 @@ export function FeedbackOverlay() {
       setMessage(`Screenshot fehlgeschlagen: ${e instanceof Error ? e.message : String(e)}`)
       setPhase('error')
     }
-  }, [palette.background])
+  }, [appPalette.background])
 
   const pickAt = useCallback((x: number, y: number): Element | null => {
     const stack = document.elementsFromPoint(x, y)
@@ -704,16 +708,16 @@ function styles(p: Palette, wide: boolean, panelOpen: boolean) {
   const panelW = 340
   return {
     fabRow: { display: 'flex', gap: 8, alignItems: 'center' } as CSSProperties,
-    fabSecondary: { ...button, width: 40, height: 40, borderRadius: 20, padding: 0, background: p.surfaceElevated, boxShadow: `0 6px 20px ${p.overlay}, 0 0 0 2px ${FEEDBACK_PINK}` } as CSSProperties,
+    fabSecondary: { ...button, width: 40, height: 40, borderRadius: TOOL_RADIUS, padding: 0, background: p.surfaceElevated, boxShadow: `0 6px 20px ${p.overlay}, 0 0 0 2px ${FEEDBACK_PINK}` } as CSSProperties,
     fabWrap: { position: 'fixed', right: 16, bottom: 104, zIndex: 2147483000, display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 8, fontFamily: FONT } as CSSProperties,
-    fab: { ...button, height: 40, padding: '0 14px 0 12px', borderRadius: 999, background: FEEDBACK_PINK, color: FEEDBACK_ON_PINK, fontFamily: FONT_BOLD, boxShadow: `0 6px 20px ${p.overlay}, 0 0 0 2px ${FEEDBACK_ON_PINK}` } as CSSProperties,
-    toastSuccess: { display: 'flex', alignItems: 'center', gap: 8, padding: '10px 14px', borderRadius: 14, background: p.surfaceElevated, color: p.textPrimary, border: `1px solid ${p.border}`, fontSize: 14, boxShadow: `0 6px 20px ${p.overlay}` } as CSSProperties,
-    toastError: { display: 'flex', alignItems: 'center', gap: 10, maxWidth: 320, padding: '10px 14px', borderRadius: 14, background: p.criticalSoft, color: p.criticalText, border: `1px solid ${p.critical}`, fontSize: 13 } as CSSProperties,
+    fab: { ...button, height: 40, padding: '0 14px 0 12px', borderRadius: TOOL_RADIUS, background: FEEDBACK_PINK, color: FEEDBACK_ON_PINK, fontFamily: FONT_BOLD, fontWeight: 700, boxShadow: `0 6px 20px ${p.overlay}, 0 0 0 2px ${FEEDBACK_ON_PINK}` } as CSSProperties,
+    toastSuccess: { display: 'flex', alignItems: 'center', gap: 8, padding: '10px 14px', borderRadius: TOOL_RADIUS, background: p.surfaceElevated, color: p.textPrimary, border: `1px solid ${p.border}`, fontSize: 14, boxShadow: `0 6px 20px ${p.overlay}` } as CSSProperties,
+    toastError: { display: 'flex', alignItems: 'center', gap: 10, maxWidth: 320, padding: '10px 14px', borderRadius: TOOL_RADIUS, background: p.criticalSoft, color: p.criticalText, border: `1px solid ${p.critical}`, fontSize: 13 } as CSSProperties,
     layer: { position: 'fixed', inset: 0, zIndex: 2147483000, fontFamily: FONT, color: p.textPrimary } as CSSProperties,
     capture: { position: 'absolute', inset: 0, touchAction: 'none', background: 'transparent' } as CSSProperties,
     svg: { position: 'absolute', inset: 0, pointerEvents: 'none', overflow: 'visible' } as CSSProperties,
     frame: { position: 'absolute', inset: 0, pointerEvents: 'none', boxShadow: `inset 0 0 0 3px ${p.accent}` } as CSSProperties,
-    badge: { ...button, position: 'absolute', width: 22, height: 22, borderRadius: 11, background: p.critical, color: p.textOnAccent, fontFamily: FONT_BOLD, fontSize: 12, padding: 0 } as CSSProperties,
+    badge: { ...button, position: 'absolute', width: 22, height: 22, borderRadius: 11, background: p.critical, color: p.textOnAccent, fontFamily: FONT_BOLD, fontWeight: 700, fontSize: 12, padding: 0 } as CSSProperties,
     hoverLabel: { position: 'absolute', pointerEvents: 'none', padding: '3px 8px', borderRadius: 6, background: p.surfaceElevated, border: `1px solid ${p.borderStrong}`, color: p.accentText, fontSize: 12, whiteSpace: 'nowrap', maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis' } as CSSProperties,
     hoverHint: { color: p.textSecondary } as CSSProperties,
     toolbar: {
@@ -726,16 +730,16 @@ function styles(p: Palette, wide: boolean, panelOpen: boolean) {
       gap: 6,
       padding: 6,
       paddingLeft: 14,
-      borderRadius: 999,
+      borderRadius: TOOL_RADIUS,
       background: p.surfaceElevated,
       border: `1px solid ${p.borderStrong}`,
       boxShadow: `0 10px 30px ${p.overlay}`,
       whiteSpace: 'nowrap',
     } as CSSProperties,
-    toolbarTitle: { fontFamily: FONT_BOLD, fontSize: 14, marginRight: 4, display: wide ? 'inline' : 'none' } as CSSProperties,
-    segment: { display: 'flex', gap: 2, padding: 3, borderRadius: 999, background: p.surface } as CSSProperties,
-    segmentButton: { ...button, height: 32, padding: wide ? '0 12px' : '0 10px', borderRadius: 999, background: 'transparent', color: p.textSecondary } as CSSProperties,
-    segmentActive: { ...button, height: 32, padding: wide ? '0 12px' : '0 10px', borderRadius: 999, background: p.accent, color: p.textOnAccent } as CSSProperties,
+    toolbarTitle: { fontFamily: FONT_BOLD, fontWeight: 700, fontSize: 14, marginRight: 4, display: wide ? 'inline' : 'none' } as CSSProperties,
+    segment: { display: 'flex', gap: 2, padding: 3, borderRadius: TOOL_RADIUS, background: p.surface } as CSSProperties,
+    segmentButton: { ...button, height: 32, padding: wide ? '0 12px' : '0 10px', borderRadius: TOOL_RADIUS, background: 'transparent', color: p.textSecondary } as CSSProperties,
+    segmentActive: { ...button, height: 32, padding: wide ? '0 12px' : '0 10px', borderRadius: TOOL_RADIUS, background: p.accent, color: p.textOnAccent } as CSSProperties,
     iconButton: { ...button, width: 36, height: 36, borderRadius: 18, background: 'transparent', padding: 0 } as CSSProperties,
     iconButtonSmall: { ...button, width: 24, height: 24, borderRadius: 12, background: 'transparent', padding: 0, marginLeft: 'auto' } as CSSProperties,
     panel: {
@@ -746,18 +750,18 @@ function styles(p: Palette, wide: boolean, panelOpen: boolean) {
       border: `1px solid ${p.borderStrong}`,
       boxShadow: `0 10px 40px ${p.overlay}`,
       ...(wide
-        ? { top: 12, right: 12, bottom: 12, width: panelW, borderRadius: 20 }
-        : { left: 8, right: 8, bottom: 8, maxHeight: '55vh', borderRadius: 20 }),
+        ? { top: 12, right: 12, bottom: 12, width: panelW, borderRadius: TOOL_RADIUS }
+        : { left: 8, right: 8, bottom: 8, maxHeight: '55vh', borderRadius: TOOL_RADIUS }),
     } as CSSProperties,
     panelHead: { display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8, padding: '16px 16px 10px', borderBottom: `1px solid ${p.border}` } as CSSProperties,
-    eyebrow: { fontSize: 11, letterSpacing: 1.2, textTransform: 'uppercase', color: p.accentText, fontFamily: FONT_BOLD } as CSSProperties,
+    eyebrow: { fontSize: 11, letterSpacing: 1.2, textTransform: 'uppercase', color: p.accentText, fontFamily: FONT_BOLD, fontWeight: 700 } as CSSProperties,
     route: { fontSize: 13, color: p.textSecondary, marginTop: 2, wordBreak: 'break-all' } as CSSProperties,
     panelBody: { flex: 1, overflowY: 'auto', padding: 16, display: 'flex', flexDirection: 'column', gap: 12 } as CSSProperties,
-    empty: { fontSize: 14, color: p.textSecondary, padding: '12px 14px', borderRadius: 14, border: `1px dashed ${p.borderStrong}` } as CSSProperties,
-    markerCard: { display: 'flex', flexDirection: 'column', gap: 8, padding: 12, borderRadius: 14, background: p.surfaceElevated } as CSSProperties,
+    empty: { fontSize: 14, color: p.textSecondary, padding: '12px 14px', borderRadius: TOOL_RADIUS, border: `1px dashed ${p.borderStrong}` } as CSSProperties,
+    markerCard: { display: 'flex', flexDirection: 'column', gap: 8, padding: 12, borderRadius: TOOL_RADIUS, background: p.surfaceElevated } as CSSProperties,
     markerHead: { display: 'flex', alignItems: 'center', gap: 8 } as CSSProperties,
-    markerNumber: { width: 22, height: 22, borderRadius: 11, background: p.critical, color: p.textOnAccent, fontFamily: FONT_BOLD, fontSize: 12, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 } as CSSProperties,
-    markerTitle: { fontFamily: FONT_BOLD, fontSize: 14, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } as CSSProperties,
+    markerNumber: { width: 22, height: 22, borderRadius: 11, background: p.critical, color: p.textOnAccent, fontFamily: FONT_BOLD, fontWeight: 700, fontSize: 12, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 } as CSSProperties,
+    markerTitle: { fontFamily: FONT_BOLD, fontWeight: 700, fontSize: 14, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } as CSSProperties,
     markerMeta: { fontSize: 12, color: p.textSecondary, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } as CSSProperties,
     label: { display: 'flex', flexDirection: 'column', gap: 6, fontSize: 12, color: p.textSecondary } as CSSProperties,
     textarea: { fontFamily: FONT, fontSize: 14, color: p.textPrimary, background: p.background, border: `1px solid ${p.borderStrong}`, borderRadius: 10, padding: '8px 10px', resize: 'vertical', outlineColor: p.accent } as CSSProperties,
@@ -765,8 +769,8 @@ function styles(p: Palette, wide: boolean, panelOpen: boolean) {
     checkRow: { display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: p.textSecondary, cursor: 'pointer' } as CSSProperties,
     error: { fontSize: 13, color: p.criticalText, background: p.criticalSoft, padding: '8px 10px', borderRadius: 10 } as CSSProperties,
     panelFoot: { display: 'flex', gap: 8, padding: 12, borderTop: `1px solid ${p.border}` } as CSSProperties,
-    primaryButton: { ...button, flex: 1, height: 44, borderRadius: 999, background: p.accent, color: p.textOnAccent, fontFamily: FONT_BOLD } as CSSProperties,
-    secondaryButton: { ...button, height: 44, padding: '0 16px', borderRadius: 999, background: 'transparent', color: p.textPrimary, border: `1px solid ${p.borderStrong}` } as CSSProperties,
+    primaryButton: { ...button, flex: 1, height: 44, borderRadius: TOOL_RADIUS, background: p.accent, color: p.textOnAccent, fontFamily: FONT_BOLD, fontWeight: 700 } as CSSProperties,
+    secondaryButton: { ...button, height: 44, padding: '0 16px', borderRadius: TOOL_RADIUS, background: 'transparent', color: p.textPrimary, border: `1px solid ${p.borderStrong}` } as CSSProperties,
     linkButton: { ...button, background: 'transparent', color: p.accentText, padding: 0, fontSize: 13 } as CSSProperties,
   }
 }

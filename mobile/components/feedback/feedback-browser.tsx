@@ -4,6 +4,7 @@
 
 import { type CSSProperties, useCallback, useEffect, useMemo, useState } from 'react'
 import type { Palette } from '@/theme/use-palette'
+import { TOOL_FONT, TOOL_FONT_BOLD, TOOL_RADIUS } from './tool-theme'
 import {
   feedbackApi,
   feedbackFileUrl,
@@ -15,8 +16,9 @@ import {
   ticketSubject,
 } from './feedback-api'
 
-const FONT = '"SpaceGrotesk_500Medium", "Space Grotesk", system-ui, sans-serif'
-const FONT_BOLD = '"SpaceGrotesk_700Bold", "Space Grotesk", system-ui, sans-serif'
+// Bewusst Systemschrift statt der App-Schrift (Space Grotesk): das Werkzeug soll sich klar abheben.
+const FONT = TOOL_FONT
+const FONT_BOLD = TOOL_FONT_BOLD
 
 function formatTime(iso: string) {
   const d = new Date(iso)
@@ -256,7 +258,7 @@ function ThreadItem({
         <div style={s.bubbleHead}>
           {m.author} · {formatTime(m.at)}
         </div>
-        <div style={{ ...s.bubbleText, color: p.success, fontFamily: FONT_BOLD }}>Eingebaut</div>
+        <div style={{ ...s.bubbleText, color: p.success, fontFamily: FONT_BOLD, fontWeight: 700 }}>Eingebaut</div>
         {m.text ? <div style={s.bubbleText}>{m.text}</div> : null}
         {m.image ? <img src={feedbackFileUrl(ticketId, m.image)} alt="So sieht es jetzt aus" style={s.shot} /> : null}
       </div>
@@ -296,37 +298,37 @@ function styles(p: Palette) {
   return {
     sheet: { position: 'fixed', inset: 0, zIndex: 2147483001, display: 'flex', flexDirection: 'column', background: p.background, color: p.textPrimary, fontFamily: FONT } as CSSProperties,
     head: { display: 'flex', alignItems: 'center', gap: 10, padding: '14px 16px', borderBottom: `1px solid ${p.border}` } as CSSProperties,
-    eyebrow: { fontSize: 11, letterSpacing: 1.2, textTransform: 'uppercase', color: p.accentText, fontFamily: FONT_BOLD } as CSSProperties,
-    title: { fontSize: 20, fontFamily: FONT_BOLD, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } as CSSProperties,
+    eyebrow: { fontSize: 11, letterSpacing: 1.2, textTransform: 'uppercase', color: p.accentText, fontFamily: FONT_BOLD, fontWeight: 700 } as CSSProperties,
+    title: { fontSize: 20, fontFamily: FONT_BOLD, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } as CSSProperties,
     iconButton: { ...button, width: 36, height: 36, borderRadius: 18, background: p.surfaceElevated, padding: 0, flexShrink: 0 } as CSSProperties,
-    closeButton: { ...button, height: 36, padding: '0 14px', borderRadius: 999, background: 'transparent', color: p.textPrimary, border: `1px solid ${p.borderStrong}`, fontSize: 13 } as CSSProperties,
+    closeButton: { ...button, height: 36, padding: '0 14px', borderRadius: TOOL_RADIUS, background: 'transparent', color: p.textPrimary, border: `1px solid ${p.borderStrong}`, fontSize: 13 } as CSSProperties,
     body: { flex: 1, overflowY: 'auto', padding: 16, display: 'flex', flexDirection: 'column', gap: 10, maxWidth: 720, width: '100%', margin: '0 auto', boxSizing: 'border-box' } as CSSProperties,
     filterRow: { display: 'flex', gap: 8, marginBottom: 4 } as CSSProperties,
-    chip: { ...button, height: 32, padding: '0 14px', borderRadius: 999, background: p.surfaceElevated, color: p.textSecondary, fontSize: 13 } as CSSProperties,
-    chipActive: { ...button, height: 32, padding: '0 14px', borderRadius: 999, background: p.accentSoft, color: p.accentText, fontSize: 13, boxShadow: `inset 0 0 0 1px ${p.accent}` } as CSSProperties,
-    row: { ...button, justifyContent: 'flex-start', alignItems: 'stretch', gap: 12, padding: 10, borderRadius: 16, background: p.surface, border: `1px solid ${p.border}`, color: p.textPrimary, textAlign: 'left', position: 'relative' } as CSSProperties,
+    chip: { ...button, height: 32, padding: '0 14px', borderRadius: TOOL_RADIUS, background: p.surfaceElevated, color: p.textSecondary, fontSize: 13 } as CSSProperties,
+    chipActive: { ...button, height: 32, padding: '0 14px', borderRadius: TOOL_RADIUS, background: p.accentSoft, color: p.accentText, fontSize: 13, boxShadow: `inset 0 0 0 1px ${p.accent}` } as CSSProperties,
+    row: { ...button, justifyContent: 'flex-start', alignItems: 'stretch', gap: 12, padding: 10, borderRadius: TOOL_RADIUS, background: p.surface, border: `1px solid ${p.border}`, color: p.textPrimary, textAlign: 'left', position: 'relative' } as CSSProperties,
     thumb: { width: 54, height: 96, objectFit: 'cover', objectPosition: 'top', borderRadius: 8, background: p.surfaceElevated, flexShrink: 0 } as CSSProperties,
     rowText: { display: 'flex', flexDirection: 'column', gap: 3, minWidth: 0, flex: 1 } as CSSProperties,
-    rowTitle: { fontFamily: FONT_BOLD, fontSize: 15, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } as CSSProperties,
+    rowTitle: { fontFamily: FONT_BOLD, fontWeight: 700, fontSize: 15, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } as CSSProperties,
     rowMeta: { fontSize: 12, color: p.textSecondary } as CSSProperties,
-    pill: { display: 'inline-block', alignSelf: 'flex-start', marginTop: 4, padding: '3px 9px', borderRadius: 999, fontSize: 11, fontFamily: FONT_BOLD } as CSSProperties,
+    pill: { display: 'inline-block', alignSelf: 'flex-start', marginTop: 4, padding: '3px 9px', borderRadius: TOOL_RADIUS, fontSize: 11, fontFamily: FONT_BOLD, fontWeight: 700 } as CSSProperties,
     count: { position: 'absolute', top: 10, right: 12, minWidth: 20, height: 20, borderRadius: 10, background: p.surfaceElevated, color: p.textSecondary, fontSize: 11, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '0 6px' } as CSSProperties,
     muted: { fontSize: 14, color: p.textSecondary, padding: '8px 2px' } as CSSProperties,
     error: { fontSize: 13, color: p.criticalText, background: p.criticalSoft, padding: '8px 10px', borderRadius: 10 } as CSSProperties,
-    shot: { width: '100%', maxWidth: 360, borderRadius: 16, border: `1px solid ${p.border}`, alignSelf: 'center' } as CSSProperties,
+    shot: { width: '100%', maxWidth: 360, borderRadius: TOOL_RADIUS, border: `1px solid ${p.border}`, alignSelf: 'center' } as CSSProperties,
     markerLine: { display: 'flex', gap: 8, alignItems: 'flex-start', fontSize: 14, lineHeight: '20px' } as CSSProperties,
-    markerNumber: { width: 20, height: 20, borderRadius: 10, background: p.critical, color: p.textOnAccent, fontFamily: FONT_BOLD, fontSize: 11, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 } as CSSProperties,
-    bubble: { alignSelf: 'flex-end', maxWidth: '85%', padding: '10px 12px', borderRadius: 14, background: p.surfaceElevated } as CSSProperties,
-    teamBlock: { display: 'flex', flexDirection: 'column', gap: 8, padding: 12, borderRadius: 14, background: p.surface, border: `1px solid ${p.borderStrong}` } as CSSProperties,
+    markerNumber: { width: 20, height: 20, borderRadius: 10, background: p.critical, color: p.textOnAccent, fontFamily: FONT_BOLD, fontWeight: 700, fontSize: 11, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 } as CSSProperties,
+    bubble: { alignSelf: 'flex-end', maxWidth: '85%', padding: '10px 12px', borderRadius: TOOL_RADIUS, background: p.surfaceElevated } as CSSProperties,
+    teamBlock: { display: 'flex', flexDirection: 'column', gap: 8, padding: 12, borderRadius: TOOL_RADIUS, background: p.surface, border: `1px solid ${p.borderStrong}` } as CSSProperties,
     bubbleHead: { fontSize: 11, color: p.textSecondary, marginBottom: 2 } as CSSProperties,
     bubbleText: { fontSize: 14, lineHeight: '20px', whiteSpace: 'pre-wrap' } as CSSProperties,
     variantGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(100px, 1fr))', gap: 8 } as CSSProperties,
     variant: { ...button, flexDirection: 'column', gap: 6, padding: 6, borderRadius: 12, background: p.background, border: '2px solid', color: p.textPrimary } as CSSProperties,
     variantImg: { width: '100%', borderRadius: 8, background: p.surfaceElevated } as CSSProperties,
-    variantLabel: { fontSize: 12, fontFamily: FONT_BOLD } as CSSProperties,
+    variantLabel: { fontSize: 12, fontFamily: FONT_BOLD, fontWeight: 700 } as CSSProperties,
     replyBox: { display: 'flex', flexDirection: 'column', gap: 8, paddingTop: 8, borderTop: `1px solid ${p.border}`, marginTop: 4 } as CSSProperties,
     textarea: { fontFamily: FONT, fontSize: 14, color: p.textPrimary, background: p.surface, border: `1px solid ${p.borderStrong}`, borderRadius: 10, padding: '8px 10px', resize: 'vertical', outlineColor: p.accent } as CSSProperties,
     input: { fontFamily: FONT, fontSize: 14, color: p.textPrimary, background: p.surface, border: `1px solid ${p.borderStrong}`, borderRadius: 10, padding: '8px 10px', outlineColor: p.accent } as CSSProperties,
-    primary: { ...button, height: 44, borderRadius: 999, background: p.accent, color: p.textOnAccent, fontFamily: FONT_BOLD, fontSize: 14 } as CSSProperties,
+    primary: { ...button, height: 44, borderRadius: TOOL_RADIUS, background: p.accent, color: p.textOnAccent, fontFamily: FONT_BOLD, fontWeight: 700, fontSize: 14 } as CSSProperties,
   }
 }
