@@ -42,6 +42,20 @@ export type FeedbackThreadMessage = {
   image?: string
 }
 
+export type FeedbackJob = {
+  status: 'wartet' | 'läuft' | 'fertig' | 'fehler'
+  startedAt: string
+  finishedAt?: string
+  step?: string
+  error?: string
+  summary?: string
+  note?: string
+  variants?: { id: string; label: string; description?: string; image: string }[]
+  choice?: string
+  image?: string
+  diffStat?: string
+}
+
 export type FeedbackTicket = {
   id: string
   createdAt: string
@@ -59,6 +73,26 @@ export type FeedbackTicket = {
   hasAnnotated: boolean
   analysis?: FeedbackAnalysis
   thread: FeedbackThreadMessage[]
+  jobs?: { variants?: FeedbackJob; implement?: FeedbackJob }
+}
+
+// Team-Schlüssel (nur Hannes' Inbox): erlaubt Claude-Aufträge, Status und Team-Antworten.
+const TEAM_KEY = 'callgreen-feedback-team-token'
+
+export function getTeamToken(): string {
+  try {
+    return typeof window === 'undefined' ? '' : (window.localStorage.getItem(TEAM_KEY) ?? '')
+  } catch {
+    return ''
+  }
+}
+
+export function setTeamToken(token: string) {
+  try {
+    window.localStorage.setItem(TEAM_KEY, token.trim())
+  } catch {
+    // Speicher gesperrt
+  }
 }
 
 // Über `tailscale serve` (https) liegt der Server unter /fb-api am selben Ursprung.
@@ -73,7 +107,7 @@ export function feedbackApiBase(): string {
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${feedbackApiBase()}${path}`, {
     ...init,
-    headers: { 'content-type': 'application/json', ...(init?.headers ?? {}) },
+    headers: { 'content-type': 'application/json', ...(getTeamToken() ? { 'x-team-token': getTeamToken() } : {}), ...(init?.headers ?? {}) },
   })
   if (!res.ok) {
     let message = `Fehler ${res.status}`
@@ -97,6 +131,11 @@ export const feedbackApi = {
     request<FeedbackTicket>(`/tickets/${id}`, { method: 'PATCH', body: JSON.stringify({ status }) }),
   reply: (id: string, payload: { author: string; text?: string; choice?: string }) =>
     request<FeedbackTicket>(`/tickets/${id}/messages`, { method: 'POST', body: JSON.stringify(payload) }),
+  buildVariants: (id: string, note?: string) => request<{ ok: boolean }>(`/tickets/${id}/variants`, { method: 'POST', body: JSON.stringify({ note }) }),
+  publishVariants: (id: string, text?: string) => request<FeedbackTicket>(`/tickets/${id}/variants/publish`, { method: 'POST', body: JSON.stringify({ text }) }),
+  implement: (id: string, note?: string) => request<{ ok: boolean }>(`/tickets/${id}/implement`, { method: 'POST', body: JSON.stringify({ note }) }),
+  markDone: (id: string, text?: string) => request<FeedbackTicket>(`/tickets/${id}/done`, { method: 'POST', body: JSON.stringify({ text }) }),
+  teamMessage: (id: string, text: string) => request<FeedbackTicket>(`/tickets/${id}/team-message`, { method: 'POST', body: JSON.stringify({ text }) }),
   analyze: (id: string) => request<{ ok: boolean }>(`/tickets/${id}/analyze`, { method: 'POST' }),
   imageUrl: (id: string, kind: 'shot' | 'annotated') => `${feedbackApiBase()}/tickets/${id}/${kind}.png`,
 }

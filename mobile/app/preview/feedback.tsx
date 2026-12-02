@@ -1,4 +1,4 @@
-import { feedbackApi, type FeedbackStatus, type FeedbackTicket, STATUS_LABEL, ticketScreen, ticketSubject } from '@/components/feedback/feedback-api'
+import { feedbackApi, feedbackFileUrl, type FeedbackJob, type FeedbackStatus, type FeedbackTicket, getTeamToken, setTeamToken, STATUS_LABEL, ticketScreen, ticketSubject } from '@/components/feedback/feedback-api'
 import { HeaderIconButton } from '@/components/screens/detail-header'
 import { Badge, type BadgeTone } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -7,6 +7,7 @@ import { EmptyState } from '@/components/ui/empty-state'
 import { ScreenHeader } from '@/components/ui/screen-header'
 import { SectionLabel } from '@/components/ui/section-label'
 import { SegmentedControl } from '@/components/ui/segmented-control'
+import { TextField } from '@/components/ui/text-field'
 import { Ionicons } from '@expo/vector-icons'
 import { type Href, useLocalSearchParams, useRouter } from 'expo-router'
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -48,7 +49,7 @@ const MONO = Platform.select({ web: 'ui-monospace, SFMono-Regular, Menlo, Consol
 const ticketTitle = ticketSubject
 
 export default function FeedbackInbox() {
-  const params = useLocalSearchParams<{ id?: string }>()
+  const params = useLocalSearchParams<{ id?: string; token?: string }>()
   const router = useRouter()
   const { width } = useWindowDimensions()
   const insets = useSafeAreaInsets()
@@ -56,7 +57,22 @@ export default function FeedbackInbox() {
   const [tickets, setTickets] = useState<FeedbackTicket[] | null>(null)
   const [error, setError] = useState('')
   const [filter, setFilter] = useState<Filter>('offen')
-  const selectedId = typeof params.id === 'string' ? params.id : undefined
+  const selectedId = typeof params.id === 'string' && params.id ? params.id : undefined
+  const [hasToken, setHasToken] = useState(false)
+  const [tokenInput, setTokenInput] = useState('')
+
+  // Team-Schlüssel einmalig per ?token=… übernehmen und aus der Adresse entfernen.
+  useEffect(() => {
+    if (typeof params.token === 'string' && params.token) {
+      setTeamToken(params.token)
+      if (Platform.OS === 'web') {
+        const url = new URL(window.location.href)
+        url.searchParams.delete('token')
+        window.history.replaceState(null, '', url.toString())
+      }
+    }
+    setHasToken(!!getTeamToken())
+  }, [params.token])
 
   const load = useCallback(async () => {
     try {
@@ -72,7 +88,8 @@ export default function FeedbackInbox() {
   }, [load])
 
   // Solange eine Analyse läuft, regelmäßig nachladen; sonst alle 30 s für neue Tickets.
-  const anyRunning = tickets?.some((t) => t.analysis?.status === 'läuft' || t.analysis?.status === 'wartet') ?? false
+  const busy = (s?: string) => s === 'läuft' || s === 'wartet'
+  const anyRunning = tickets?.some((t) => busy(t.analysis?.status) || busy(t.jobs?.variants?.status) || busy(t.jobs?.implement?.status)) ?? false
   useEffect(() => {
     const timer = setInterval(() => void load(), anyRunning ? 3000 : 30000)
     return () => clearInterval(timer)
@@ -101,6 +118,25 @@ export default function FeedbackInbox() {
         withMenu={false}
         onBack={() => router.push('/preview' as Href)}
       />
+      {!hasToken ? (
+        <Card>
+          <Text fontFamily="$body" fontSize={14} lineHeight="$4" color="$textSecondary">
+            Ohne Team-Schlüssel kannst du nur lesen. Den Schlüssel findest du auf dem Server in ~/planty-feedback-data/team-token.
+          </Text>
+          <TextField label="Team-Schlüssel" value={tokenInput} onChangeText={setTokenInput} placeholder="Schlüssel einfügen" autoCapitalize="none" />
+          <Button
+            variant="secondary"
+            disabled={tokenInput.trim().length < 32}
+            onPress={() => {
+              setTeamToken(tokenInput)
+              setHasToken(true)
+              setTokenInput('')
+            }}
+          >
+            Speichern
+          </Button>
+        </Card>
+      ) : null}
       <SegmentedControl<Filter>
         options={[
           { value: 'offen', label: 'Offen' },
@@ -390,6 +426,8 @@ function TicketDetail({ ticket: t, onBack, onChange, wide }: { ticket: FeedbackT
         </YStack>
       ) : null}
 
+      <WorkflowBlock ticket={t} onChange={onChange} />
+
       <YStack gap="$8">
         <SectionLabel>Claude-Analyse</SectionLabel>
         <AnalysisBlock ticket={t} busy={busy} onAnalyze={() => void analyze()} />
@@ -551,4 +589,184 @@ function inline(text: string) {
     }
     return part
   })
+}
+
+// Ablauf nach dem Feedback: Varianten bauen → an Tester senden → Auswahl → Einbauen → Tester benachrichtigen.
+function WorkflowBlock({ ticket: t, onChange }: { ticket: FeedbackTicket; onChange: (t: FeedbackTicket) => void }) {
+  const [note, setNote] = useState('')
+  const [reply, setReply] = useState('')
+  const [busy, setBusy] = useState<string | null>(null)
+  const [error, setError] = useState('')
+  const variantsJob = t.jobs?.variants
+  const implementJob = t.jobs?.implement
+  const lastVariants = [...t.thread].reverse().find((m) => m.kind === 'variants')
+  const choice = lastVariants ? t.thread.slice(t.thread.indexOf(lastVariants)).find((m) => m.kind === 'choice') : undefined
+  const chosen = lastVariants?.variants?.find((v) => v.id === choice?.choice)
+  const done = t.thread.some((m) => m.kind === 'done')
+  const variantsPublished = !!variantsJob?.variants && !!lastVariants && lastVariants.variants?.[0]?.image === variantsJob.variants[0]?.image
+
+  useEffect(() => {
+    setNote('')
+    setReply('')
+    setError('')
+  }, [t.id])
+
+  const act = async (name: string, fn: () => Promise<FeedbackTicket | { ok: boolean }>, after?: (r: FeedbackTicket) => void) => {
+    setBusy(name)
+    setError('')
+    try {
+      const result = await fn()
+      if ('id' in result) (after ?? onChange)(result)
+      else onChange(await feedbackApi.get(t.id))
+      setNote('')
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  return (
+    <YStack gap="$8">
+      <SectionLabel>Antwort an den Tester</SectionLabel>
+
+      <Card>
+        <StepTitle n={1} title="Varianten bauen" done={variantsPublished} />
+        <JobStatus job={variantsJob} />
+        {variantsJob?.status === 'fertig' && variantsJob.variants?.length ? (
+          <YStack gap="$8">
+            <XStack gap="$8" flexWrap="wrap">
+              {variantsJob.variants.map((v) => (
+                <YStack key={v.image} width={260} gap="$4">
+                  <Image source={{ uri: feedbackFileUrl(t.id, v.image) }} style={{ width: 260, height: 110, borderRadius: 8 }} resizeMode="contain" />
+                  <Text fontFamily="$body" fontWeight="700" fontSize={13} color="$textPrimary">
+                    {v.id.toUpperCase()} · {v.label}
+                  </Text>
+                  {v.description ? (
+                    <Text fontFamily="$body" fontSize={12} color="$textSecondary">
+                      {v.description}
+                    </Text>
+                  ) : null}
+                </YStack>
+              ))}
+            </XStack>
+            {variantsJob.summary ? (
+              <Text fontFamily="$body" fontSize={13} lineHeight="$4" color="$textSecondary">
+                {variantsJob.summary}
+              </Text>
+            ) : null}
+            {!variantsPublished ? (
+              <Button loading={busy === 'publish'} onPress={() => void act('publish', () => feedbackApi.publishVariants(t.id, reply.trim() || undefined))}>
+                An Tester senden
+              </Button>
+            ) : (
+              <Text fontFamily="$body" fontSize={13} color="$success">
+                Gesendet. {chosen ? `Gewählt: ${chosen.label}` : 'Wartet auf die Auswahl des Testers.'}
+              </Text>
+            )}
+          </YStack>
+        ) : null}
+        <TextField label="Hinweis für Claude (optional)" value={note} onChangeText={setNote} placeholder="z. B. nur Icons, keine Texte" />
+        <XStack alignSelf="flex-start">
+          <Button variant={variantsJob ? 'secondary' : 'primary'} disabled={variantsJob?.status === 'läuft' || variantsJob?.status === 'wartet'} loading={busy === 'variants'} onPress={() => void act('variants', () => feedbackApi.buildVariants(t.id, note.trim() || undefined))}>
+            {variantsJob ? 'Neu bauen' : 'Varianten bauen'}
+          </Button>
+        </XStack>
+      </Card>
+
+      <Card>
+        <StepTitle n={2} title={chosen ? `Einbauen: ${chosen.label}` : 'Einbauen'} done={done} />
+        {!chosen && !implementJob ? (
+          <Text fontFamily="$body" fontSize={13} color="$textSecondary">
+            Sobald der Tester eine Variante gewählt hat, kannst du sie hier einbauen lassen. Ohne Auswahl wird das Feedback direkt umgesetzt.
+          </Text>
+        ) : null}
+        <JobStatus job={implementJob} />
+        {implementJob?.status === 'fertig' ? (
+          <YStack gap="$8">
+            {implementJob.image ? <Image source={{ uri: feedbackFileUrl(t.id, implementJob.image) }} style={{ width: 206, height: 446, borderRadius: 12 }} resizeMode="contain" /> : null}
+            {implementJob.summary ? (
+              <Text fontFamily="$body" fontSize={13} lineHeight="$4" color="$textSecondary">
+                {implementJob.summary}
+              </Text>
+            ) : null}
+            {implementJob.diffStat ? (
+              <Text fontFamily={MONO} fontSize={11} color="$textSecondary">
+                {implementJob.diffStat}
+              </Text>
+            ) : null}
+            <Text fontFamily="$body" fontSize={12} color="$warning">
+              Nicht committet. Prüf die Änderung in der Vorschau, bevor du den Tester benachrichtigst.
+            </Text>
+            {!done ? (
+              <Button loading={busy === 'done'} onPress={() => void act('done', () => feedbackApi.markDone(t.id, reply.trim() || undefined))}>
+                Tester benachrichtigen
+              </Button>
+            ) : (
+              <Text fontFamily="$body" fontSize={13} color="$success">
+                Tester ist benachrichtigt.
+              </Text>
+            )}
+          </YStack>
+        ) : null}
+        <XStack alignSelf="flex-start">
+          <Button variant={implementJob ? 'secondary' : chosen ? 'primary' : 'secondary'} disabled={implementJob?.status === 'läuft' || implementJob?.status === 'wartet'} loading={busy === 'implement'} onPress={() => void act('implement', () => feedbackApi.implement(t.id, note.trim() || undefined))}>
+            {implementJob ? 'Neu einbauen' : 'Einbauen lassen'}
+          </Button>
+        </XStack>
+      </Card>
+
+      <Card>
+        <StepTitle n={3} title="Nachricht an den Tester" />
+        <TextField label="Text (wird auch beim Senden der Varianten bzw. „Eingebaut“ verwendet)" value={reply} onChangeText={setReply} placeholder="Optional" />
+        <XStack alignSelf="flex-start">
+          <Button variant="secondary" disabled={!reply.trim()} loading={busy === 'reply'} onPress={() => void act('reply', () => feedbackApi.teamMessage(t.id, reply.trim()), (r) => { onChange(r); setReply('') })}>
+            Nur Nachricht senden
+          </Button>
+        </XStack>
+      </Card>
+      {error ? (
+        <Text fontFamily="$body" fontSize={13} color="$criticalText">
+          {error}
+        </Text>
+      ) : null}
+    </YStack>
+  )
+}
+
+function StepTitle({ n, title, done }: { n: number; title: string; done?: boolean }) {
+  return (
+    <XStack gap="$8" alignItems="center">
+      <YStack width={22} height={22} borderRadius="$999" backgroundColor={done ? '$successSoft' : '$accentSoft'} alignItems="center" justifyContent="center">
+        <Text fontFamily="$body" fontWeight="700" fontSize={12} color={done ? '$success' : '$accentText'}>
+          {done ? '✓' : n}
+        </Text>
+      </YStack>
+      <Text flex={1} fontFamily="$body" fontWeight="700" fontSize={15} color="$textPrimary">
+        {title}
+      </Text>
+    </XStack>
+  )
+}
+
+function JobStatus({ job }: { job?: FeedbackJob }) {
+  if (!job) return null
+  if (job.status === 'läuft' || job.status === 'wartet') {
+    return (
+      <XStack gap="$8" alignItems="center">
+        <Spinner color="$accentText" />
+        <Text flex={1} fontFamily="$body" fontSize={13} color="$textSecondary">
+          {job.status === 'wartet' ? 'Wartet auf einen anderen Auftrag …' : `${job.step ?? 'Läuft'} … (dauert einige Minuten)`}
+        </Text>
+      </XStack>
+    )
+  }
+  if (job.status === 'fehler') {
+    return (
+      <Text fontFamily="$body" fontSize={12} color="$criticalText">
+        {job.error ?? 'Fehlgeschlagen.'}
+      </Text>
+    )
+  }
+  return null
 }

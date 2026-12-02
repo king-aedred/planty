@@ -18,6 +18,18 @@ Feedback-Werkzeug für die Web-Vorschau der App (`mobile/app/preview/`). Tester 
 3. **Senden** legt das Ticket an. Gespeichert werden die Route, der Viewport, das Farbschema, CSS-Selektoren und die React-Komponentenkette (z. B. `Spotlight ‹ AdaptiveDashboardContent`).
 4. In der Inbox gibt es Status (Neu, In Arbeit, Erledigt, Verworfen) und **Mit Claude analysieren**. Das ruft `claude -p` nur mit Lesewerkzeugen (Read, Grep, Glob) im Repo auf. Claude ordnet jede Markierung einer Datei:Zeile zu und schlägt eine Änderung vor, verändert aber nichts.
 
+## Antwort-Ablauf
+
+1. Tester sehen über den runden Listen-Knopf neben „Feedback“ **alle Rückmeldungen**, mit Titel, Name, Status und Verlauf. Sie können dort antworten.
+2. Inbox → **Varianten bauen**: Claude schreibt `mobile/app/preview/varianten/<id>.tsx` (drei Entwürfe über `?v=a|b|c`, ist gitignored) und `<id>.json`. Der Server prüft die Dateien mit tsc (bei Fehlern gibt es einen Reparaturversuch) und macht über die laufende Vorschau Screenshots mit `playwright-core`.
+3. **An Tester senden**: Die Varianten erscheinen im Verlauf. Der Tester wählt eine aus.
+4. **Einbauen lassen**: Claude setzt die gewählte Variante in `mobile/` um (nicht committet). Danach laufen tsc und ein Screenshot der Route.
+5. **Tester benachrichtigen**: Die Meldung „Eingebaut“ geht mit Screenshot an den Tester, das Ticket wird erledigt.
+
+Claude darf nur in die freigegebenen Ordner schreiben (Regeln `Write(…)`/`Edit(…)` von `claude -p`). Es läuft immer nur ein schreibender Auftrag gleichzeitig.
+
+**Team-Schlüssel:** Analysen, Aufträge, Status und Team-Antworten verlangen den Header `x-team-token`. Der Schlüssel liegt in `~/planty-feedback-data/team-token` (wird beim ersten Start erzeugt). In der Inbox fügst du ihn einmal ein oder rufst `/preview/feedback?token=…` auf, danach liegt er im localStorage.
+
 ## Erreichbarkeit
 
 - Direkt: `http://100.86.32.59:8099/preview/7-app`. Die App ruft den Server dann unter `http://<host>:8098/fb-api` auf.

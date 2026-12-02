@@ -77,3 +77,6 @@ PLANTY_HANDOFF.md
 copilot_instructions.md
 # Claude Code, persoenliche Einstellungen
 .claude/settings.local.json
+
+# Feedback-Tool: von Claude erzeugte Varianten-Vorschauen (pro Ticket)
+mobile/app/preview/varianten/

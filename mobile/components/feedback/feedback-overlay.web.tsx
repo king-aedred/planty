@@ -15,7 +15,7 @@ import { createPortal } from 'react-dom'
 import { useColorScheme } from 'react-native'
 import { type Palette, usePalette } from '@/theme/use-palette'
 import { FeedbackBrowser } from './feedback-browser'
-import { feedbackApi, type FeedbackElementInfo, type FeedbackMarker, type MarkerKind } from './feedback-api'
+import { feedbackApi, getTeamToken, type FeedbackElementInfo, type FeedbackMarker, type MarkerKind } from './feedback-api'
 
 type Tool = MarkerKind
 type Phase = 'idle' | 'capturing' | 'annotate' | 'saving' | 'done' | 'error'
@@ -225,7 +225,7 @@ export function FeedbackOverlay() {
   const focusNewest = useRef(false)
 
   const wide = viewportW >= 760
-  const hidden = pathname?.startsWith('/preview/feedback')
+  const hidden = pathname?.startsWith('/preview/feedback') || pathname?.startsWith('/preview/varianten')
 
   useEffect(() => {
     const el = document.createElement('div')
@@ -601,10 +601,12 @@ export function FeedbackOverlay() {
                   Dein Name
                   <input style={s.input} value={author} placeholder="z. B. Alex" onChange={(e) => setAuthor(e.target.value)} />
                 </label>
+                {getTeamToken() ? (
                 <label style={s.checkRow}>
                   <input type="checkbox" checked={analyze} onChange={(e) => setAnalyze(e.target.checked)} style={{ accentColor: palette.accent }} />
                   Direkt von Claude dem Code zuordnen lassen
                 </label>
+                ) : null}
                 {message && <div style={s.error}>{message}</div>}
               </div>
 
