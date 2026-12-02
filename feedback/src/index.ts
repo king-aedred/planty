@@ -9,6 +9,7 @@
 
 import { serve } from '@hono/node-server'
 import { Hono } from 'hono'
+import { bodyLimit } from 'hono/body-limit'
 import { cors } from 'hono/cors'
 import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
@@ -26,6 +27,14 @@ const CLAUDE_BIN = process.env.CLAUDE_BIN ?? path.join(homedir(), '.local', 'bin
 const ANALYSIS_TIMEOUT_MS = 10 * 60 * 1000
 const MAX_IMAGE_BYTES = 15 * 1024 * 1024
 const MAX_BODY_BYTES = 40 * 1024 * 1024
+const MAX_PARALLEL_ANALYSES = 2
+// Nur diese Seiten dürfen aus dem Browser schreiben (Vorschau direkt, lokal, über tailscale serve).
+const ALLOWED_ORIGINS = new Set(
+  (process.env.FEEDBACK_ORIGINS ?? 'http://100.86.32.59:8099,http://localhost:8099,http://127.0.0.1:8099,https://home.tailda2f01.ts.net')
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean),
+)
 
 const STATUSES = ['neu', 'in_arbeit', 'erledigt', 'verworfen'] as const
 type Status = (typeof STATUSES)[number]
@@ -49,7 +58,7 @@ type Marker = {
 }
 
 type Analysis = {
-  status: 'läuft' | 'fertig' | 'fehler'
+  status: 'wartet' | 'läuft' | 'fertig' | 'fehler'
   text?: string
   error?: string
   startedAt: string
@@ -138,6 +147,12 @@ function decodePng(dataUrl: unknown): Buffer | null {
   return buf
 }
 
+// Nur App-interne Pfade („/…“, nicht „//…“), damit die Inbox nirgendwohin sonst navigiert.
+function safeRoute(v: unknown) {
+  const r = typeof v === 'string' ? v.slice(0, 500) : ''
+  return r.startsWith('/') && !r.startsWith('//') && !r.startsWith('/\\') ? r : '/'
+}
+
 const str = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : '')
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
 
@@ -176,7 +191,35 @@ function sanitizeMarkers(input: unknown): Marker[] {
 
 // ---------- Claude-Analyse ----------
 
+// Laufende und wartende Analysen. Höchstens MAX_PARALLEL_ANALYSES gleichzeitig, der Rest wartet.
 const running = new Set<string>()
+const queue: string[] = []
+
+function isScheduled(id: string) {
+  return running.has(id) || queue.includes(id)
+}
+
+// Synchron eintragen (vor jedem await), damit parallele Anfragen keine doppelten Läufe starten.
+function scheduleAnalysis(id: string) {
+  if (isScheduled(id)) return false
+  queue.push(id)
+  void updateTicket(id, (t) => {
+    t.analysis = { status: 'wartet', startedAt: new Date().toISOString() }
+  })
+  pump()
+  return true
+}
+
+function pump() {
+  while (running.size < MAX_PARALLEL_ANALYSES && queue.length) {
+    const id = queue.shift()!
+    running.add(id)
+    void runAnalysis(id).finally(() => {
+      running.delete(id)
+      pump()
+    })
+  }
+}
 
 function buildPrompt(t: Ticket, dir: string) {
   const markers = t.markers
@@ -213,11 +256,10 @@ Aufgabe:
 4. Ändere keine Dateien.`
 }
 
+// Läuft nur über pump(); löst auf, wenn claude fertig ist (oder abgebrochen wurde).
 async function runAnalysis(id: string) {
-  if (running.has(id)) return
   const ticket = await readTicket(id)
   if (!ticket) return
-  running.add(id)
   const dir = ticketDir(id)
   await updateTicket(id, (t) => {
     t.analysis = { status: 'läuft', startedAt: new Date().toISOString() }
@@ -232,36 +274,37 @@ async function runAnalysis(id: string) {
   ]
 
   const finish = async (result: Partial<Analysis> & { status: 'fertig' | 'fehler' }) => {
-    running.delete(id)
     await updateTicket(id, (t) => {
       t.analysis = { ...(t.analysis ?? { startedAt: new Date().toISOString() }), ...result, finishedAt: new Date().toISOString() }
     })
   }
 
-  try {
-    const child = spawn(CLAUDE_BIN, args, { cwd: REPO_DIR, stdio: ['pipe', 'pipe', 'pipe'], env: process.env })
-    let out = ''
-    let err = ''
-    const timer = setTimeout(() => child.kill('SIGTERM'), ANALYSIS_TIMEOUT_MS)
-    child.stdout.on('data', (d) => (out += d))
-    child.stderr.on('data', (d) => (err += d))
-    child.on('error', (e) => {
-      clearTimeout(timer)
-      void finish({ status: 'fehler', error: `Claude konnte nicht gestartet werden: ${e.message}` })
-    })
-    child.on('close', (code, signal) => {
-      clearTimeout(timer)
-      if (code === 0 && out.trim()) {
-        void finish({ status: 'fertig', text: out.trim().slice(0, 100_000) })
-      } else {
-        const reason = signal ? `abgebrochen (${signal})` : `Exit-Code ${code}`
-        void finish({ status: 'fehler', error: `Analyse ${reason}. ${err.trim().slice(-2000)}` })
-      }
-    })
-    child.stdin.end(buildPrompt(ticket, dir))
-  } catch (e) {
-    await finish({ status: 'fehler', error: String(e) })
-  }
+  await new Promise<void>((resolve) => {
+    try {
+      const child = spawn(CLAUDE_BIN, args, { cwd: REPO_DIR, stdio: ['pipe', 'pipe', 'pipe'], env: process.env })
+      let out = ''
+      let err = ''
+      const timer = setTimeout(() => child.kill('SIGTERM'), ANALYSIS_TIMEOUT_MS)
+      child.stdout.on('data', (d) => (out += d))
+      child.stderr.on('data', (d) => (err += d))
+      child.on('error', (e) => {
+        clearTimeout(timer)
+        void finish({ status: 'fehler', error: `Claude konnte nicht gestartet werden: ${e.message}` }).then(resolve)
+      })
+      child.on('close', (code, signal) => {
+        clearTimeout(timer)
+        if (code === 0 && out.trim()) {
+          void finish({ status: 'fertig', text: out.trim().slice(0, 100_000) }).then(resolve)
+        } else {
+          const reason = signal ? `abgebrochen (${signal})` : `Exit-Code ${code}`
+          void finish({ status: 'fehler', error: `Analyse ${reason}. ${err.trim().slice(-2000)}` }).then(resolve)
+        }
+      })
+      child.stdin.end(buildPrompt(ticket, dir))
+    } catch (e) {
+      void finish({ status: 'fehler', error: String(e) }).then(resolve)
+    }
+  })
 }
 
 // ---------- HTTP ----------
@@ -271,8 +314,6 @@ const api = new Hono()
 api.get('/health', (c) => c.json({ ok: true }))
 
 api.post('/tickets', async (c) => {
-  const len = Number(c.req.header('content-length') ?? 0)
-  if (len > MAX_BODY_BYTES) return c.json({ error: 'Anfrage zu groß' }, 413)
   let body: Record<string, unknown>
   try {
     body = await c.req.json()
@@ -292,7 +333,7 @@ api.post('/tickets', async (c) => {
     status: 'neu',
     author: str(body.author, 80) || 'Unbekannt',
     comment: str(body.comment, 8000),
-    route: str(body.route, 500) || '/',
+    route: safeRoute(body.route),
     url: str(body.url, 1000),
     title: str(body.title, 200) || undefined,
     viewport: { w: num(vp.w), h: num(vp.h), dpr: num(vp.dpr) || 1 },
@@ -308,7 +349,7 @@ api.post('/tickets', async (c) => {
   if (annotated) await writeFile(path.join(dir, 'annotated.png'), annotated)
   await writeTicket(ticket)
 
-  if (body.analyze === true) void runAnalysis(ticket.id)
+  if (body.analyze === true) scheduleAnalysis(ticket.id)
   return c.json({ id: ticket.id }, 201)
 })
 
@@ -365,14 +406,29 @@ api.post('/tickets/:id/analyze', async (c) => {
   if (!ID_RE.test(id)) return c.json({ error: 'Nicht gefunden' }, 404)
   const t = await readTicket(id)
   if (!t) return c.json({ error: 'Nicht gefunden' }, 404)
-  if (running.has(id)) return c.json({ ok: true, already: true }, 202)
-  void runAnalysis(id)
-  return c.json({ ok: true }, 202)
+  const started = scheduleAnalysis(id)
+  return c.json({ ok: true, already: !started }, 202)
 })
 
 const app = new Hono()
-// Nur aus dem Tailnet aufrufbar (Bindung oben); CORS für den direkten Aufruf von :8099 aus.
-app.use('*', cors({ origin: (origin) => origin || '*', allowMethods: ['GET', 'POST', 'PATCH', 'OPTIONS'] }))
+// Netzwerkseitig nur lokal und im Tailnet (Bindung unten). Zusätzlich darf aus dem Browser nur die
+// Vorschau selbst zugreifen: CORS nur für bekannte Ursprünge, schreibende Anfragen mit fremdem
+// Origin werden abgelehnt, und nur echtes JSON (erzwingt den CORS-Preflight).
+app.use('*', cors({ origin: (origin) => (ALLOWED_ORIGINS.has(origin) ? origin : null), allowMethods: ['GET', 'POST', 'PATCH', 'OPTIONS'] }))
+app.use('*', async (c, next) => {
+  const method = c.req.method
+  if (method === 'POST' || method === 'PATCH') {
+    const origin = c.req.header('origin')
+    // Ohne Origin = kein Browser (z. B. curl im Tailnet); Browser senden ihn bei POST/PATCH immer.
+    if (origin && !ALLOWED_ORIGINS.has(origin)) return c.json({ error: 'Ursprung nicht erlaubt' }, 403)
+    const type = c.req.header('content-type') ?? ''
+    if (method === 'PATCH' || c.req.path.endsWith('/tickets')) {
+      if (!type.toLowerCase().startsWith('application/json')) return c.json({ error: 'Nur application/json' }, 415)
+    }
+  }
+  await next()
+})
+app.use('*', bodyLimit({ maxSize: MAX_BODY_BYTES, onError: (c) => c.json({ error: 'Anfrage zu groß' }, 413) }))
 app.route('/fb-api', api)
 app.route('/', api)
 
@@ -381,7 +437,7 @@ async function main() {
   // Analysen, die bei einem Neustart liefen, als abgebrochen markieren.
   for (const id of (await readdir(path.join(DATA_DIR, 'tickets'))).filter((d) => ID_RE.test(d))) {
     const t = await readTicket(id)
-    if (t?.analysis?.status === 'läuft') {
+    if (t?.analysis?.status === 'läuft' || t?.analysis?.status === 'wartet') {
       await updateTicket(id, (x) => {
         x.analysis = { ...x.analysis!, status: 'fehler', error: 'Server wurde während der Analyse neu gestartet.', finishedAt: new Date().toISOString() }
       })

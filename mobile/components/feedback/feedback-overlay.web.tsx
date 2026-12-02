@@ -285,6 +285,15 @@ export function FeedbackOverlay() {
         backgroundColor: palette.background,
         filter: (node) => !(node instanceof Element && node.hasAttribute('data-feedback-overlay')),
         timeout: 15000,
+        // Gescrollte Listen (RN-ScrollViews) so abbilden, wie sie gerade zu sehen sind,
+        // sonst passen die Markierungen (Viewport-Koordinaten) nicht zum Bild.
+        features: { restoreScrollPosition: true },
+        // Falls die Seite selbst gescrollt ist (selten bei RN-Web), den Ausschnitt mitverschieben.
+        // margin 0: sonst setzt der Klon den Standardrand des Browsers (8 px) und alles verrutscht.
+        style: {
+          margin: '0',
+          ...(window.scrollX || window.scrollY ? { transform: `translate(${-window.scrollX}px, ${-window.scrollY}px)` } : {}),
+        },
       })
       setSnapshot({
         image,

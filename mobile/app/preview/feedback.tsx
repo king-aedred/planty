@@ -10,7 +10,7 @@ import { SegmentedControl } from '@/components/ui/segmented-control'
 import { Ionicons } from '@expo/vector-icons'
 import { type Href, useLocalSearchParams, useRouter } from 'expo-router'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Image, ScrollView, useWindowDimensions } from 'react-native'
+import { Image, Platform, ScrollView, useWindowDimensions } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Spinner, Text, useTheme, XStack, YStack } from 'tamagui'
 
@@ -35,6 +35,14 @@ function formatTime(iso: string) {
   if (d.toDateString() === today.toDateString()) return `Heute, ${time}`
   return `${d.toLocaleDateString('de-DE', { day: 'numeric', month: 'short' })}, ${time}`
 }
+
+// Nur App-interne Pfade öffnen (Schutz gegen manipulierte Tickets).
+function isAppPath(route: string) {
+  return route.startsWith('/') && !route.startsWith('//') && !route.startsWith('/\\')
+}
+
+// Festbreitenschrift für Code und Tabellen in der Analyse.
+const MONO = Platform.select({ web: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace', ios: 'Menlo', default: 'monospace' })
 
 function ticketTitle(t: FeedbackTicket) {
   // Titel = innerste Screen-Komponente („Screen: A › B“ → „A“), sonst die Route.
@@ -66,7 +74,7 @@ export default function FeedbackInbox() {
   }, [load])
 
   // Solange eine Analyse läuft, regelmäßig nachladen; sonst alle 30 s für neue Tickets.
-  const anyRunning = tickets?.some((t) => t.analysis?.status === 'läuft') ?? false
+  const anyRunning = tickets?.some((t) => t.analysis?.status === 'läuft' || t.analysis?.status === 'wartet') ?? false
   useEffect(() => {
     const timer = setInterval(() => void load(), anyRunning ? 3000 : 30000)
     return () => clearInterval(timer)
@@ -195,7 +203,7 @@ function TicketRow({ ticket: t, active, onPress }: { ticket: FeedbackTicket; act
             <XStack gap="$4" alignItems="center">
               <Ionicons name="sparkles-outline" size={13} color={t.analysis.status === 'fehler' ? theme.critical?.val : theme.accentText?.val} />
               <Text fontFamily="$body" fontSize={12} color={t.analysis.status === 'fehler' ? '$critical' : '$accentText'}>
-                {t.analysis.status === 'läuft' ? 'Analyse läuft' : t.analysis.status === 'fertig' ? 'Analysiert' : 'Analyse fehlgeschlagen'}
+                {t.analysis.status === 'wartet' ? 'Analyse wartet' : t.analysis.status === 'läuft' ? 'Analyse läuft' : t.analysis.status === 'fertig' ? 'Analysiert' : 'Analyse fehlgeschlagen'}
               </Text>
             </XStack>
           ) : null}
@@ -281,7 +289,7 @@ function TicketDetail({ ticket: t, onBack, onChange, wide }: { ticket: FeedbackT
       </XStack>
       <XStack
         role="link"
-        onPress={() => router.push(t.route as Href)}
+        onPress={() => router.push((isAppPath(t.route) ? t.route : '/preview') as Href)}
         alignSelf="flex-start"
         gap="$6"
         alignItems="center"
@@ -387,13 +395,15 @@ function TicketDetail({ ticket: t, onBack, onChange, wide }: { ticket: FeedbackT
 
 function AnalysisBlock({ ticket: t, busy, onAnalyze }: { ticket: FeedbackTicket; busy: boolean; onAnalyze: () => void }) {
   const a = t.analysis
-  if (a?.status === 'läuft') {
+  if (a?.status === 'läuft' || a?.status === 'wartet') {
     return (
       <Card>
         <XStack gap="$12" alignItems="center">
           <Spinner color="$accentText" />
-          <Text fontFamily="$body" fontSize={14} color="$textSecondary">
-            Claude sucht die passenden Stellen im Code. Das dauert meist ein bis drei Minuten.
+          <Text flex={1} fontFamily="$body" fontSize={14} color="$textSecondary">
+            {a.status === 'wartet'
+              ? 'Wartet, bis eine andere Analyse fertig ist.'
+              : 'Claude sucht die passenden Stellen im Code. Das dauert meist ein bis drei Minuten.'}
           </Text>
         </XStack>
       </Card>
@@ -425,7 +435,7 @@ function AnalysisBlock({ ticket: t, busy, onAnalyze }: { ticket: FeedbackTicket;
 // Schlichte Markdown-Darstellung für die Analyse: Überschriften, Listen, Fettdruck, Code.
 function Markdown({ text }: { text: string }) {
   // Codeblöcke (```) zu einem Block zusammenfassen.
-  const blocks: { code: boolean; lines: string[] }[] = []
+  const blocks: { code: boolean; table?: boolean; lines: string[] }[] = []
   let inCode = false
   for (const line of text.split('\n')) {
     if (line.trim().startsWith('```')) {
@@ -434,8 +444,19 @@ function Markdown({ text }: { text: string }) {
       continue
     }
     const last = blocks[blocks.length - 1]
-    if (inCode && last?.code) last.lines.push(line)
-    else blocks.push({ code: false, lines: [line] })
+    if (inCode && last?.code) {
+      last.lines.push(line)
+      continue
+    }
+    // Tabellenzeilen (| a | b |) als Festbreitenblock, Trennzeile (|---|) weglassen.
+    if (line.trim().startsWith('|')) {
+      if (/^\|[\s:|-]+\|?$/.test(line.trim())) continue
+      const cells = line.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim().replace(/\*\*|`/g, ''))
+      if (last?.table) last.lines.push(cells.join('  ·  '))
+      else blocks.push({ code: true, table: true, lines: [cells.join('  ·  ')] })
+      continue
+    }
+    blocks.push({ code: false, lines: [line] })
   }
   return (
     <YStack gap="$6">
@@ -443,7 +464,7 @@ function Markdown({ text }: { text: string }) {
         if (code) {
           return (
             <YStack key={i} backgroundColor="$surfaceElevated" borderRadius="$8" padding="$12">
-              <Text fontFamily="$body" fontSize={12} lineHeight="$3" color="$accentText">
+              <Text fontFamily={MONO} fontSize={12} lineHeight="$3" color="$accentText">
                 {lines.join('\n')}
               </Text>
             </YStack>
@@ -490,7 +511,7 @@ function inline(text: string) {
   return parts.map((part, i) => {
     if (part.startsWith('`') && part.endsWith('`')) {
       return (
-        <Text key={i} fontFamily="$body" fontSize={13} color="$accentText" backgroundColor="$surfaceElevated">
+        <Text key={i} fontFamily={MONO} fontSize={12} color="$accentText" backgroundColor="$surfaceElevated">
           {part.slice(1, -1)}
         </Text>
       )

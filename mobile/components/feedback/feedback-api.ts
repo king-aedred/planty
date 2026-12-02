@@ -23,7 +23,7 @@ export type FeedbackMarker = {
 }
 
 export type FeedbackAnalysis = {
-  status: 'läuft' | 'fertig' | 'fehler'
+  status: 'wartet' | 'läuft' | 'fertig' | 'fehler'
   text?: string
   error?: string
   startedAt: string
