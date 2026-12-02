@@ -8,6 +8,7 @@ import { Text } from 'tamagui'
 // Übersicht aller Screens aus docs/SCREENS.md, einzeln aufrufbar unter /preview/<nr>-<name>.
 // href fehlt = noch nicht eingebunden.
 const SCREENS: { nr: number | string; title: string; href?: Href }[] = [
+  { nr: '✎', title: 'Feedback-Inbox', href: '/preview/feedback' },
   { nr: '★', title: 'Gesamtbild – Kopf 1: Markenleiste', href: '/preview/7-app?header=brand' },
   { nr: '★', title: 'Gesamtbild – Kopf 2: leuchtende Wortmarke', href: '/preview/7-app?header=glow' },
   { nr: '★', title: 'Gesamtbild – Kopf 3: Logo + Begrüßung', href: '/preview/7-app?header=greeting' },

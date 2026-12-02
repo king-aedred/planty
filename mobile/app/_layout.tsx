@@ -23,6 +23,7 @@ import {
 } from '@expo-google-fonts/space-grotesk'
 import { TamaguiProvider } from 'tamagui'
 import { LoadingScreen } from '../components/ui/loading-screen'
+import { FeedbackOverlay } from '../components/feedback/feedback-overlay'
 import { tamaguiConfig } from '../tamagui.config'
 
 const publishableKey = process.env.EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY
@@ -82,6 +83,8 @@ export default function RootLayout() {
             <Stack screenOptions={{ animation: 'slide_from_right', headerShown: false }}>
               <Stack.Screen name="demo-call" options={{ headerShown: false }} />
             </Stack>
+            {/* Design-Feedback nur in der Web-Vorschau (Entwicklungsserver), nie in der App. */}
+            {__DEV__ && Platform.OS === 'web' ? <FeedbackOverlay /> : null}
           </ConvexWithClerk>
         </ClerkLoadingGate>
       </ClerkProvider>

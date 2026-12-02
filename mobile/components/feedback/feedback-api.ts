@@ -1,0 +1,93 @@
+// Gemeinsame Typen und Adresse des Feedback-Servers (feedback/, pm2 planty-feedback).
+// Nur in der Web-Vorschau im Einsatz.
+
+export type FeedbackStatus = 'neu' | 'in_arbeit' | 'erledigt' | 'verworfen'
+export type MarkerKind = 'element' | 'pen' | 'circle'
+
+export type FeedbackElementInfo = {
+  selector: string
+  tag: string
+  text?: string
+  testId?: string
+  role?: string
+  components: string[]
+}
+
+export type FeedbackMarker = {
+  n: number
+  kind: MarkerKind
+  note: string
+  rect: { x: number; y: number; w: number; h: number }
+  points?: [number, number][]
+  element?: FeedbackElementInfo
+}
+
+export type FeedbackAnalysis = {
+  status: 'läuft' | 'fertig' | 'fehler'
+  text?: string
+  error?: string
+  startedAt: string
+  finishedAt?: string
+}
+
+export type FeedbackTicket = {
+  id: string
+  createdAt: string
+  updatedAt: string
+  status: FeedbackStatus
+  author: string
+  comment: string
+  route: string
+  url: string
+  title?: string
+  viewport: { w: number; h: number; dpr: number }
+  scheme?: string
+  markers: FeedbackMarker[]
+  hasAnnotated: boolean
+  analysis?: FeedbackAnalysis
+}
+
+// Über `tailscale serve` (https) liegt der Server unter /fb-api am selben Ursprung.
+// Beim direkten Aufruf über http://<host>:8099 läuft er auf Port 8098 desselben Hosts.
+export function feedbackApiBase(): string {
+  if (typeof window === 'undefined') return '/fb-api'
+  const { protocol, hostname, port } = window.location
+  if (port && port !== '443' && port !== '80') return `${protocol}//${hostname}:8098/fb-api`
+  return '/fb-api'
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${feedbackApiBase()}${path}`, {
+    ...init,
+    headers: { 'content-type': 'application/json', ...(init?.headers ?? {}) },
+  })
+  if (!res.ok) {
+    let message = `Fehler ${res.status}`
+    try {
+      const body = (await res.json()) as { error?: string }
+      if (body.error) message = body.error
+    } catch {
+      // Antwort ohne JSON
+    }
+    throw new Error(message)
+  }
+  return (await res.json()) as T
+}
+
+export const feedbackApi = {
+  list: () => request<{ tickets: FeedbackTicket[] }>('/tickets').then((r) => r.tickets),
+  get: (id: string) => request<FeedbackTicket>(`/tickets/${id}`),
+  create: (payload: Record<string, unknown>) =>
+    request<{ id: string }>('/tickets', { method: 'POST', body: JSON.stringify(payload) }),
+  setStatus: (id: string, status: FeedbackStatus) =>
+    request<FeedbackTicket>(`/tickets/${id}`, { method: 'PATCH', body: JSON.stringify({ status }) }),
+  analyze: (id: string) => request<{ ok: boolean }>(`/tickets/${id}/analyze`, { method: 'POST' }),
+  imageUrl: (id: string, kind: 'shot' | 'annotated') => `${feedbackApiBase()}/tickets/${id}/${kind}.png`,
+}
+
+export const STATUS_LABEL: Record<FeedbackStatus, string> = {
+  neu: 'Neu',
+  in_arbeit: 'In Arbeit',
+  erledigt: 'Erledigt',
+  verworfen: 'Verworfen',
+}
