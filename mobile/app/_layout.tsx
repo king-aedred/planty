@@ -24,6 +24,7 @@ import {
 import { TamaguiProvider } from 'tamagui'
 import { LoadingScreen } from '../components/ui/loading-screen'
 import { FeedbackOverlay } from '../components/feedback/feedback-overlay'
+import { PhoneFrame, usePreviewFrameMode } from '../components/feedback/phone-frame'
 import { tamaguiConfig } from '../tamagui.config'
 
 const publishableKey = process.env.EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY
@@ -62,6 +63,8 @@ export default function RootLayout() {
     SpaceGrotesk_600SemiBold,
     SpaceGrotesk_700Bold,
   })
+  // Web-Vorschau am Rechner: App im Handyrahmen (nur Entwicklungsserver, siehe phone-frame.web.tsx).
+  const frameMode = usePreviewFrameMode()
 
   useEffect(() => {
     if (fontsLoaded || fontError) {
@@ -69,8 +72,16 @@ export default function RootLayout() {
     }
   }, [fontsLoaded, fontError])
 
-  if (!fontsLoaded && !fontError) {
+  if ((!fontsLoaded && !fontError) || frameMode === 'pending') {
     return null
+  }
+
+  if (frameMode === 'frame') {
+    return (
+      <TamaguiProvider config={tamaguiConfig} defaultTheme={colorScheme}>
+        <PhoneFrame />
+      </TamaguiProvider>
+    )
   }
 
   return (

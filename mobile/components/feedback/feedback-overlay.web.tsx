@@ -33,6 +33,9 @@ type Snapshot = {
 const AUTHOR_KEY = 'callgreen-feedback-author'
 const FONT = '"SpaceGrotesk_500Medium", "Space Grotesk", system-ui, sans-serif'
 const FONT_BOLD = '"SpaceGrotesk_700Bold", "Space Grotesk", system-ui, sans-serif'
+// Bewusst außerhalb des App-Themes (Wunsch Hannes): knallpink, damit der Knopf nicht wie ein Teil der App wirkt.
+const FEEDBACK_PINK = '#FF1F8F'
+const FEEDBACK_ON_PINK = '#FFFFFF'
 
 // ---------- React-Komponenten zu einem DOM-Element ----------
 
@@ -441,7 +444,7 @@ export function FeedbackOverlay() {
             </div>
           )}
           <button type="button" style={s.fab} onClick={start} disabled={phase === 'capturing'} aria-label="Feedback geben" title="Feedback zu diesem Screen geben">
-            <Icon name="chat" color={palette.textOnAccent} />
+            <Icon name="chat" color={FEEDBACK_ON_PINK} />
             <span>{phase === 'capturing' ? 'Einfrieren …' : 'Feedback'}</span>
           </button>
         </div>
@@ -669,7 +672,7 @@ function styles(p: Palette, wide: boolean, panelOpen: boolean) {
   const panelW = 340
   return {
     fabWrap: { position: 'fixed', right: 16, bottom: 104, zIndex: 2147483000, display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 8, fontFamily: FONT } as CSSProperties,
-    fab: { ...button, height: 40, padding: '0 14px 0 12px', borderRadius: 999, background: p.accent, color: p.textOnAccent, fontFamily: FONT_BOLD, boxShadow: `0 6px 20px ${p.overlay}`, opacity: 0.92 } as CSSProperties,
+    fab: { ...button, height: 40, padding: '0 14px 0 12px', borderRadius: 999, background: FEEDBACK_PINK, color: FEEDBACK_ON_PINK, fontFamily: FONT_BOLD, boxShadow: `0 6px 20px ${p.overlay}, 0 0 0 2px ${FEEDBACK_ON_PINK}` } as CSSProperties,
     toastSuccess: { display: 'flex', alignItems: 'center', gap: 8, padding: '10px 14px', borderRadius: 14, background: p.surfaceElevated, color: p.textPrimary, border: `1px solid ${p.border}`, fontSize: 14, boxShadow: `0 6px 20px ${p.overlay}` } as CSSProperties,
     toastError: { display: 'flex', alignItems: 'center', gap: 10, maxWidth: 320, padding: '10px 14px', borderRadius: 14, background: p.criticalSoft, color: p.criticalText, border: `1px solid ${p.critical}`, fontSize: 13 } as CSSProperties,
     layer: { position: 'fixed', inset: 0, zIndex: 2147483000, fontFamily: FONT, color: p.textPrimary } as CSSProperties,
